@@ -28,8 +28,8 @@ export function buildSupportNotificationEmail(
         `問い合わせを確認し、判断内容をチケットID ${input.ticketId} とともにCodexへ伝えてください。`,
       ]
     : [
-        'このメールは受付通知です。今すぐあなたが返信・判断する依頼ではありません。',
-        '問い合わせの処理状況は管理画面と日次レポートで確認できます。',
+        'この問い合わせは受付済みですが、対応完了はまだ確認できていません。',
+        '自動対応が処理できない場合は調査・修正の引き継ぎが必要です。処理結果や保留理由は管理画面と運営レポートで確認してください。',
       ];
   const text = `
 ACTIの利用者から、問い合わせフォームに質問が届きました。
@@ -38,12 +38,10 @@ ACTIの利用者から、問い合わせフォームに質問が届きました�
 ■ あなたに必要な対応
 ${action.join('\n')}
 
-━━━━━━━━━━━━━━━━━━━━
 対象サービス: ACTI
 チケットID: ${input.ticketId}
 カテゴリ: ${input.categoryLabel}
 受付経路: ${sourceLabel}
-━━━━━━━━━━━━━━━━━━━━
 
 ■ 送信者情報
 名前: ${input.name}
@@ -61,11 +59,9 @@ ${input.attachmentText}
 会話ID: ${input.technicalContext.sessionId || 'なし'}
 本番コミット: ${input.technicalContext.deploymentCommit || '不明'}
 
-━━━━━━━━━━━━━━━━━━━━
 送信日時: ${input.sentAt}
 管理画面: ${input.adminUrl}
 このメールをお客様へ転送しないでください。
-━━━━━━━━━━━━━━━━━━━━
 `.trim();
 
   return {

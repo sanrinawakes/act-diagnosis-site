@@ -6,6 +6,8 @@ import Link from 'next/link';
 import AuthGuard from '@/components/AuthGuard';
 import Header from '@/components/Header';
 import CoachingNoticeBanner from '@/components/CoachingNoticeBanner';
+import CoachingVoiceInput from '@/components/CoachingVoiceInput';
+import { createVoiceInputController, type VoiceInputStatus, type VoiceRecognition } from '@/lib/coaching-voice-input';
 import { createClient } from '@/lib/supabase';
 import { useI18n } from '@/lib/i18n';
 import { useSubscriptionGuard } from '@/hooks/useSubscriptionGuard';
@@ -45,28 +47,7 @@ interface Message {
   createdAt: string;
 }
 
-interface SpeechRecognitionResultLike {
-  isFinal: boolean;
-  [index: number]: { transcript: string };
-}
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onend: (() => void) | null;
-  onerror: (() => void) | null;
-  start(): void;
-  stop(): void;
-}
-
-type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+type SpeechRecognitionConstructor = new () => VoiceRecognition;
 
 interface ChatSession {
   id: string;
@@ -278,10 +259,12 @@ function CoachingContent() {
   const { loading: subscriptionLoading, allowed } = useSubscriptionGuard();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
-  const [isListening, setIsListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceInputStatus>('idle');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceInterim, setVoiceInterim] = useState('');
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const recognitionRef = useRef<ReturnType<typeof createVoiceInputController> | null>(null);
   const copiedMessageResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loading, setLoading] = useState(false);
   const [botDisabled, setBotDisabled] = useState(false);
@@ -297,6 +280,8 @@ function CoachingContent() {
   const [rateLimitReached, setRateLimitReached] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<PendingImageAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+
+  useEffect(() => () => recognitionRef.current?.dispose(), []);
 
   // Sidebar state
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -1143,51 +1128,22 @@ function CoachingContent() {
 
   // Voice input (speech recognition)
   const handleVoiceInput = () => {
-    if (isListening) {
+    if (voiceStatus !== 'idle') {
       recognitionRef.current?.stop();
-      setIsListening(false);
       return;
     }
-    const speechWindow = window as Window & {
-      SpeechRecognition?: SpeechRecognitionConstructor;
-      webkitSpeechRecognition?: SpeechRecognitionConstructor;
-    };
-    const SR =
-      speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
-    if (!SR) {
-      alert('お使いのブラウザは音声入力に対応していません。Chromeをお使いください。');
-      return;
-    }
-    const rec = new SR();
-    rec.lang = 'ja-JP';
-    rec.continuous = false;
-    rec.interimResults = true;
-    let finalTranscript = '';
-    rec.onresult = (event: SpeechRecognitionEventLike) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalTranscript += transcript;
-        else interim += transcript;
-      }
-      if (finalTranscript) {
-        setInput((prev) => (prev.replace(/ 【入力中】.*$/, '') + ' ' + finalTranscript).trim());
-        finalTranscript = '';
-      } else if (interim) {
-        setInput((prev) => prev.replace(/ 【入力中】.*$/, '') + ' 【入力中】' + interim);
-      }
-    };
-    rec.onend = () => {
-      setIsListening(false);
-      setInput((prev) => prev.replace(/ 【入力中】.*$/, '').trim());
-    };
-    rec.onerror = () => {
-      setIsListening(false);
-      setInput((prev) => prev.replace(/ 【入力中】.*$/, '').trim());
-    };
-    recognitionRef.current = rec;
-    rec.start();
-    setIsListening(true);
+    recognitionRef.current ??= createVoiceInputController({
+      createRecognition: () => {
+        const speechWindow = window as Window & { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor };
+        const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+        return Recognition ? new Recognition() : null;
+      },
+      onStatus: setVoiceStatus,
+      onError: setVoiceError,
+      onInterim: setVoiceInterim,
+      onFinal: (text) => setInput((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}${text}`),
+    });
+    recognitionRef.current.start();
   };
 
   // Voice output (text-to-speech)
@@ -1270,6 +1226,7 @@ function CoachingContent() {
     }
 
     sendInFlightRef.current = true;
+    recognitionRef.current?.dispose();
     setLoading(true);
     setAttachmentError(null);
 
@@ -2188,6 +2145,13 @@ function CoachingContent() {
                       {attachmentError}
                     </p>
                   )}
+                  <div id="coaching-voice-status" aria-live="polite" className="text-sm">
+                    {voiceError && <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700">{voiceError}</p>}
+                    {voiceStatus !== 'idle' && <p className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-blue-700">
+                      {voiceStatus === 'starting' ? 'マイクを起動しています。許可を求める画面が出た場合は、マイクの使用を許可してください。' : voiceStatus === 'stopping' ? '音声入力を停止しています。' : '聞き取り中です。マイクに向かって話してください。音声入力を停止するには、もう一度マイクボタンを押してください。'}
+                      {voiceInterim && <span className="block">聞き取り中の内容：{voiceInterim}</span>}
+                    </p>}
+                  </div>
                   {loading && input.trim() && (
                     <p className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
                       {CHAT_BUSY_MESSAGE}
@@ -2219,16 +2183,7 @@ function CoachingContent() {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.586-6.586a4 4 0 10-5.657-5.657l-6.586 6.586a6 6 0 108.485 8.485L20.5 13" />
                       </svg>
                     </button>
-                  <button
-                    type="button"
-                    onClick={handleVoiceInput}
-                    disabled={loading || chatInputDisabled}
-                    className={`order-2 sm:order-none flex-shrink-0 px-4 py-3 rounded-lg transition-colors ${isListening ? 'bg-red-500 hover:bg-red-600 text-white animate-pulse' : 'bg-blue-100 hover:bg-blue-200 text-blue-600'} disabled:opacity-50 disabled:cursor-not-allowed`}
-                    title={isListening ? '録音停止' : '音声入力'}
-                    aria-label={isListening ? '録音停止' : '音声入力'}
-                  >
-                    {isListening ? '🛑' : '🎤'}
-                  </button>
+                  <CoachingVoiceInput status={voiceStatus} onToggle={handleVoiceInput} disabled={loading || chatInputDisabled} />
                   <textarea
                     rows={3}
                     value={input}
