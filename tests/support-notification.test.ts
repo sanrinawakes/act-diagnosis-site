@@ -32,7 +32,8 @@ describe('support notification email', () => {
     expect(email.subject).toBe(
       '【ACTI・受付通知】途中から同じ返事をかえしてくる。意味不明'
     );
-    expect(email.text).toContain('このメールは受付通知です。今すぐあなたが返信・判断する依頼ではありません。');
+    expect(email.text).toContain('対応完了はまだ確認できていません');
+    expect(email.text).not.toContain('今すぐあなたが返信・判断する依頼ではありません');
     expect(email.text).toContain('対象サービス: ACTI');
     expect(email.text).toContain('受付経路: ACTIのサポート画面');
     expect(email.text).toContain(
