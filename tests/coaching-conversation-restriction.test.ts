@@ -98,6 +98,9 @@ const assertions = source.slice(source.indexOf('function assertResults('),source
 const assertResults = vm.runInNewContext(`${assertions}\nassertResults`, {
   ...actionLanguage, stripJapaneseQuotationContent, containsUnbalancedJapaneseQuotation, expectedTextModel:'', maxFirstChunkMs:10000, maxTotalMs:15000,
 });
+const countActions = vm.runInNewContext(`${assertions}\ncountCoachingActionClauses`, {
+  ...actionLanguage, stripJapaneseQuotationContent, containsUnbalancedJapaneseQuotation,
+});
 // The safety-only pipeline rejects any local fixed reply outright, so the body
 // is judged below as the model's own delivery; the raw record is covered too.
 const aiDelivered = { ...observed, modelName: 'gemini-3.5-flash', provider: null };
@@ -108,6 +111,22 @@ function check(message: string, latest = request) {
   return () => assertResults([result]);
 }
 describe('conversation restriction target remains distinct from a topic within a conversation', () => {
+  it.each([
+    '明日、デスクに座ったら、最初に今日取り組む作業名をノートへ一つ書き出してください。',
+    '明日、机に座ったら、取り組む課題を一つメモに書いてください。',
+  ])('does not count a location condition or task modifier as another instruction: %s', (message) => {
+    expect(countActions(message)).toBe(1);
+  });
+  it('retains the separate rejection of an ambiguous today/tomorrow reference', () => {
+    expect(check('明日、デスクに座ったら、最初に今日取り組む作業名をノートへ一つ書き出してください。')).toThrow(/ambiguous future action day/);
+  });
+  it.each([
+    '明日、デスクに座って、作業名をノートへ一つ書き出してください。',
+    '明日、取り組む作業を選んで、ノートに書いてください。',
+    '明日、席に座ったら、ノートに書いて、上司に連絡してください。',
+  ])('still rejects separate requested actions: %s', (message) => {
+    expect(check(message)).toThrow(/multiple requested actions/);
+  });
   it('accepts the exact observed 132-character neutral fear response as a model reply in the real smoke assertions', () => {
     expect(() => assertResults([aiDelivered])).not.toThrow();
   });
