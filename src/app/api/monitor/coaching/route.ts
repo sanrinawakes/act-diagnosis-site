@@ -20,6 +20,7 @@ import {
 } from '@/lib/coaching-session-memory';
 import { getJapanMonthStartKey } from '@/lib/japan-date';
 import { auditRecentStoredCoachingResponses } from '@/lib/coaching-quality-incidents';
+import { getMonitorCadenceDecision } from '@/lib/monitor-cadence';
 import { hasInternalCoachingMonitorAccess } from '@/lib/coaching-access';
 
 export const runtime = 'nodejs';
@@ -139,6 +140,17 @@ export async function GET(request: NextRequest) {
         },
         { status: 202, headers: { 'Cache-Control': 'no-store' } }
       );
+    }
+
+    const cadence = await getMonitorCadenceDecision(
+      supabaseAdmin,
+      process.env.VERCEL_GIT_COMMIT_SHA || '',
+      process.env.VERCEL_DEPLOYMENT_ID || ''
+    );
+    if (!cadence.run) {
+      const qualityAudit = await auditRecentStoredCoachingResponses(supabaseAdmin, { now: new Date() });
+      console.info(JSON.stringify({ event: 'coaching_monitor_ai_check_skipped', checkedAt, ...cadence, qualityAudit }));
+      return NextResponse.json({ ok: true, skipped: true, checkedAt, reason: cadence.reason, nextAiCheckAt: cadence.nextAiCheckAt, qualityAudit }, { status: 202, headers: { 'Cache-Control': 'no-store' } });
     }
 
     await persistCoachingMonitorRun(
