@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   seedChatMessages: vi.fn(),
   deleteMonthlyUsage: vi.fn(),
   updateMonthlyProfile: vi.fn(),
+  cadenceDecision: vi.fn(),
 }));
 
 vi.mock('@supabase/supabase-js', () => ({
@@ -52,6 +53,7 @@ vi.mock('../src/lib/coaching-monitor-health', () => ({
 vi.mock('../src/lib/coaching-quality-incidents', () => ({
   auditRecentStoredCoachingResponses: mocks.auditStoredQuality,
 }));
+vi.mock('../src/lib/monitor-cadence', () => ({ getMonitorCadenceDecision: mocks.cadenceDecision }));
 
 let GET: typeof import('../src/app/api/monitor/coaching/route').GET;
 
@@ -111,6 +113,7 @@ describe('GET /api/monitor/coaching maintenance isolation', () => {
     );
     mocks.persistMonitorRun.mockResolvedValue('monitor-run-id');
     mocks.findRecentRunningMonitor.mockResolvedValue(null);
+    mocks.cadenceDecision.mockResolvedValue({ run: true, reason: 'new_deployment', nextAiCheckAt: null });
     mocks.findRecentAcceptedFailureAlert.mockResolvedValue(null);
     mocks.recoverStaleRuns.mockResolvedValue({
       runs: [],
@@ -158,6 +161,17 @@ describe('GET /api/monitor/coaching maintenance isolation', () => {
         )
       )
     );
+  });
+
+  it('skips paid AI and synthetic users when the hourly check is not due while retaining stored-response audit', async () => {
+    mocks.cadenceDecision.mockResolvedValue({ run: false, reason: 'hourly_ai_check_not_due', nextAiCheckAt: '2026-11-28T13:00:00Z' });
+    const response = await GET(createMonitorRequest());
+    expect(response.status).toBe(202);
+    expect((await response.json()).skipped).toBe(true);
+    expect(mocks.persistMonitorRun).not.toHaveBeenCalled();
+    expect(mocks.createSsrClient).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(mocks.auditStoredQuality).toHaveBeenCalledOnce();
   });
 
   it('returns a successful user journey when stale-run maintenance times out', async () => {
