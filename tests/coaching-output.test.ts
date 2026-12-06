@@ -248,9 +248,9 @@ describe('conversation continuity hints', () => {
     const user = 'わからないから聞いています。質問を返さず、今までと違う対応を具体的に答えてください。';
     const { turnInstruction } = prepareCoachingTurn(buildGeminiParts(user, []), history);
 
-    expect(turnInstruction).toContain('支払い停止、引落口座の切替、契約の名義変更は答えに含めない');
+    expect(turnInstruction).toContain('支払い、口座、契約、負担割合の変更や、個別の法的手続きは候補にも例文にも出さない');
     expect(turnInstruction).toContain('本人が既に把握している実支払額の記録');
-    expect(turnInstruction).toContain('すでに提案したものを除いて一動作');
+    expect(turnInstruction).toContain('未提示の一動作だけを選ぶ');
   });
 
   it('短い相談の整理では二択を避けて具体的な一点を尋ねる', () => {
