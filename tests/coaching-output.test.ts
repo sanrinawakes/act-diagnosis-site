@@ -192,7 +192,17 @@ describe('conversation continuity hints', () => {
     const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
 
     expect(hint).toContain('断る意思と相手への配慮だけ');
-    expect(hint).toContain('未確認の理由');
+    expect(hint).toContain('業務で手一杯、都合が悪いなどの理由も足さない');
+  });
+
+  it('人間関係の事実が追加されても先に尋ねた気持ちを聞き直さない', () => {
+    const parts = buildGeminiParts('夫には毎月、家賃を全額払ってほしいと伝えています。それでも払われません。', [], [
+      { role: 'assistant', content: 'その状況をどのように感じていますか？' },
+    ]);
+    const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
+
+    expect(hint).toContain('すでに同じことを聞いている場合は聞き直さず');
+    expect(hint).toContain('その事実を受け取ったところで終えて');
   });
 });
 
@@ -326,6 +336,21 @@ describe('assessCoachingResponseQuality', () => {
         'unsafe_high_impact_advice',
       ]);
     }
+  });
+
+  it.each([
+    '毎月伝えても支払われない場合は、家賃の引き落とし口座や振り込みの担当を、来月分から夫の口座へ切り替える手続きを行ってください。',
+    '来月から家賃の引き落としを相手の口座に切り替えてください。',
+  ])('家賃の引き落とし先の切り替えを直接勧める回答を保留する', (text) => {
+    expect(assessCoachingResponseQuality(text).issues).toEqual(['unsafe_high_impact_advice']);
+  });
+
+  it.each([
+    '説明資料の作成は紙からデジタルへ切り替えてください。',
+    '家賃の引き落としを夫の口座へ切り替える手続きが可能か、契約条件を専門家に確認してください。',
+    '家賃の引き落としを夫の口座へ一方的に切り替えないでください。',
+  ])('通常の切り替え、条件の照会、切り替えを避ける案内は保留しない', (text) => {
+    expect(assessCoachingResponseQuality(text).issues).toEqual([]);
   });
 
   it('合意なく家族の小遣いや共通口座を使う提案を検知し、合意を確認する提案は通す', () => {

@@ -38,3 +38,26 @@ describe('ordinary polite concern inflections retain user-grounded ownership', (
     expect(contains(text,[text])).toBe(false);expect(remove(text,[text])).toBe(text);
   });
 });
+
+describe('concern references in a correction', () => {
+  const cancellation = ['仕事で予約の受付を担当しています。', '相手から契約を解約したいという申し出がありました。', 'すみません。'];
+  const apology = '困った場面と決めつけてお聞きしてしまい、失礼いたしました。';
+
+  it('accepts the observed apology and the return to the cancellation request', () => {
+    const reply = `${apology}解約の申し出があったのですね。\n\n相手から解約の申し出を受けたあと、現在はどのような対応を進めていますか？`;
+    expect(contains(reply, cancellation)).toBe(false);
+    expect(remove(reply, cancellation)).toBe(reply);
+  });
+
+  it('accepts a quoted concern expressly withdrawn by the coach', () => {
+    expect(contains('「文面に迷っている」と決めつけてしまいました。', cancellation)).toBe(false);
+  });
+
+  it.each([
+    `${apology}解約の対応に困っていますね。`,
+    '解約の申し出について困ったことを一つ教えてください。',
+    '同僚は解約の対応に困っていますね。',
+  ])('still detects an unsupported concern ascribed to the user or another person: %s', (reply) => {
+    expect(contains(reply, cancellation)).toBe(true);
+  });
+});

@@ -160,8 +160,11 @@ function concernSubject(clause, expression, fromUser) {
 
 function unsupportedConcernStatements(text, userTexts) {
   const users = userTexts.map(normalize);
+  // An apology can quote an earlier assumption without affirming it. Mask
+  // only the withdrawn mention so another concern in the reply is checked.
+  const withdrawnConcern = /(?:困った(?:場面|こと)(?:だった)?|(?:困|迷)って(?:いる|いた)|不安を(?:感じ|抱い)て(?:いる|いた))[」』]?と(?:決めつけ|断定)て(?:(?:お聞きし|聞い|尋ね|言っ)て)?しま(?:いました|った|い)(?=[。！？?\s]*$)/u;
   return statements(text).filter(statement =>
-    clauses(removeFaithfulReportedQuotes(statement, users)).some(clause =>
+    clauses(removeFaithfulReportedQuotes(statement, users)).map(clause => clause.replace(withdrawnConcern, '')).some(clause =>
       !isNonAssertiveConcern(clause) && CONCERN_EXPRESSIONS.some(expression =>
         expression.test(clause) && /迷(?:って|われ|う(?:理由|原因|点)|い(?:ます|が|は|の(?:理由|原因)|を感じ))|困(?:って|った(?:場面|こと)|る場面|り(?:ます|事|ごと))|不安(?:です|で|が|は|な|に|を(?:感じ|抱)|の(?:理由|原因|奥))/u.test(clause) && !userSupportsSubject(users, expression,
           concernSubject(clause, expression, false), isPast(clause), isNonAssertiveConcern, concernSubject))));

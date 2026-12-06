@@ -137,6 +137,14 @@ describe('conversation restriction target remains distinct from a topic within a
   it('accepts the same grammatical target in one concrete action in smoke', () => {
     expect(check(concrete)).not.toThrow();
   });
+  it('accepts a naturally polite question that still has one grounded target', () => {
+    const message = '仕事のことで少し落ち込んでいるのですね。\n\n具体的にどのような出来事があったのか、詳しく教えていただけますか？';
+    const result = {
+      ...aiDelivered, label: 'normal-1', lastUserText: '仕事のことで少し落ち込んでいます。短く整理を手伝ってください。', message, outputChars: message.length,
+    };
+    expect(() => assertResults([result])).not.toThrow();
+    expect(() => assertResults([{ ...result, message: `お見受けします。${message}` }])).toThrow(/overly formal coaching text/);
+  });
   it('keeps the urgent safety exception even if the user asks for only one action', () => {
     const message = '危険な場所から離れてください。近くの人に声をかけてください。';
     expect(() => assertResults([{
