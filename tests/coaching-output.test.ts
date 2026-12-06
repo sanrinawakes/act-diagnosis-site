@@ -232,6 +232,14 @@ describe('conversation continuity hints', () => {
     expect(turnInstruction).toContain('確認する項目を一つだけ示し、最上部や右上などの位置は添えません');
   });
 
+  it('勤務時間の変化を受け取る時に通勤と家事を一つの担当にまとめない', () => {
+    const user = '来月から勤務開始が一時間早くなります。通勤には四十分かかり、朝食準備も私が担当しています。';
+    const { turnInstruction } = prepareCoachingTurn(buildGeminiParts(user, []), []);
+
+    expect(turnInstruction).toContain('本人が変更を明言した事実を一つだけ受け止めます');
+    expect(turnInstruction).toContain('別の事実を一つの述語でまとめません');
+  });
+
   it('別の具体策の依頼でも安全な支払いの確認に限定する', () => {
     const history = [
       { role: 'user' as const, content: '毎月家賃の不足分を支払っています。' },
