@@ -172,17 +172,15 @@ export function getCoachingGeminiModel(
   modelName = getCoachingTextModelConfig().model,
   isImageRequest = false,
   historyMessageCount = 0,
-  turnInstruction = '',
-  useConfiguredThinkingLevel = false
+  turnInstruction = ''
 ) {
   const textConfig = getCoachingTextModelConfig();
-  const usesContextualTextSettings =
+  const needsCoachingReasoning =
     modelName === DEFAULT_COACHING_TEXT_MODEL &&
     textConfig.thinkingLevel === 'low' &&
     (historyMessageCount === 0 || historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES);
-  const needsCoachingReasoning = usesContextualTextSettings && !useConfiguredThinkingLevel;
   const textThinkingLevel = needsCoachingReasoning ? 'medium' : textConfig.thinkingLevel;
-  const textTemperature = usesContextualTextSettings
+  const textTemperature = needsCoachingReasoning
     ? Math.min(textConfig.temperature, COACHING_CONTEXT_MAX_TEMPERATURE)
     : textConfig.temperature;
   const generationConfig = {
@@ -344,7 +342,6 @@ export function prepareCoachingTurn(
     text,
     images,
     turnInstruction,
-    useConfiguredThinkingLevel: Boolean(continuity?.isBriefReply),
     parts: [{ text }, ...images],
   };
 }
@@ -402,12 +399,12 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
   }
 
   if (isFactualLifeChangeWithoutExplicitRequest(text)) {
-    return '【内部応答形式】本人が追加した事実のうち、相談の中心になる一つを一文で短く受け止めてください。複数の事実を述べる場合は、それぞれ元の動詞と主語を保ちます。直前に気持ちを尋ね、本人が新しい事情や相手の反応を答えたなら、気持ちを聞き直さず、その事実を一文で受け止めて終えてください。気持ちを聞いたことがなく、本人がまだ話していなければ、今回の変化をどう感じているかを一つ尋ねてください。未申告の負担、感情、解決策は足さないでください。';
+    return '【内部応答形式】本人が追加した中心の事実を一つだけ取り上げてください。勤務開始が変わる報告ならその変更を受け止めます。移動にかかる時間を、家事のように担当する事柄として述べません。直前に気持ちを尋ね、本人が新しい事情や相手の反応を答えたなら、気持ちを聞き直さず、その事実を一文で受け止めて終えてください。気持ちを聞いたことがなく、本人がまだ話していなければ、今回の変化をどう感じているかを一つ尋ねてください。未申告の負担、感情、解決策は足さないでください。';
   }
 
   return [
     '【内部応答形式】最後の発言の目的を確認します。締切や完了の報告だけなら、新しい事実を一文で受け止めて終えます。以前の段取りは聞き直しません。話題を確認された時は、本人が最後に絞り直した論点を一文で答えます。本人の比較は残し、以前に挙がった他の話題は含めません。',
-    '相談の整理では、二択や進行の宣言は添えないで、本人が述べた具体的な一点を一問で尋ねます。本人が理由を深掘りしたい時は、すでに尋ねた引っかかりを聞き直さず、その選択をした場合の具体的な変化や、どの変化を避けたいかなど、まだ尋ねていない一点を聞きます。相手の反応を心配だと補足された時は、その心配を受け止め、返答の文面をまた聞かないでください。',
+    '相談の整理では、二択や進行の宣言は添えないで、本人が述べた具体的な一点を一問で尋ねます。本人が理由を深掘りしたい時は、すでに尋ねた引っかかりを聞き直さず、その選択をした先で本人が大切にしたい具体的なことを一つ尋ねます。本人が話していない不安や避けたい変化は前提にしません。相手の反応を心配だと補足された時は、その心配を受け止め、返答の文面をまた聞かないでください。',
     '具体策は本人が指定した数に合わせ、指定がなければ一つを先に答えます。会話に出た人物、作業、時期だけを使います。朝の準備などの詳しい作業名や時計時刻が示されていない時は、例文の中でも作業名や時刻を作らず、今頼みたい準備を一つ伝えるなど、既知の対象でできる行動を答えます。本人が書いていない迷い、不安、困りごとを質問の前提にしません。',
     '返信の文案が示されたら、文面の実際の言葉を読み、相手の申し出を受け取ったことが伝わるかを確認します。今後の挨拶だけなら、申し出を受け取った言葉がないと伝えます。申し出の承諾や手続きは本人が求めた時だけ扱います。',
   ].join('\n');
@@ -491,7 +488,7 @@ function buildConversationContinuityHint(
 
   if (tentativeAgreement) {
     instructions.push(
-      '- 単なる短い同意には、本人がすでに述べた事実か気持ちを一つ拾い、一文で受け止めて終える。複数の発言を未確認の因果で結ばず、行動や質問を追加しない。直前に申し出た文案・説明への了承なら、その依頼に応じる。'
+      '- 単なる短い同意には、本人が最後に述べた事実か気持ちを一つ拾い、一文で受け止めて終える。前の出来事は添えず、理由は推測せず、行動や質問を追加しない。直前に申し出た文案・説明への了承なら、その依頼に応じる。'
     );
   }
 
@@ -506,7 +503,7 @@ function buildConversationContinuityHint(
     instructions.push(
       '- 今回は追加質問を返さず、確認済みの事実に直接つながる具体的な答えを一文で示す。背景やほかの案の比較を書かない。',
       coachingSingleActionInstruction,
-      '- 支払いの条件や合意が不明なら、別案を求められても支払い停止、引落口座の切替、契約の名義変更は答えに含めない。本人が既に把握している実支払額の記録と、中立な専門窓口への具体的な一点の相談だけを候補にする。すでに提案したものを除いて一動作を選ぶ。確認と記録を続けて求めない。選ばなかった案には触れず、選んだ行動だけを一文で答える。'
+      '- 支払いの条件や合意が不明なら、別案を求められても支払い停止、引落口座の切替、契約の名義変更は答えに含めない。本人が既に把握している実支払額の記録と、中立な専門窓口への具体的な一点の相談だけを候補にする。すでに提案したものを除いて一動作を選ぶ。記録先や次にする行動を指定せず、選んだ行動を指示する一文だけで終える。'
     );
   }
 
@@ -568,8 +565,7 @@ export async function generateCoachingText(params: {
         modelName,
         isImageRequest,
         params.historyMessages.length,
-        turn.turnInstruction,
-        turn.useConfiguredThinkingLevel
+        turn.turnInstruction
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -826,8 +822,7 @@ export function createJsonLineStream(params: {
             modelName,
             isImageRequest,
             params.historyMessages.length,
-            turn.turnInstruction,
-            turn.useConfiguredThinkingLevel
+            turn.turnInstruction
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(

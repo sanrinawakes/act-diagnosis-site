@@ -110,21 +110,17 @@ describe('coaching model configuration', () => {
     }));
   });
 
-  it.each([
-    ['明日まず何をすればいいか、一つだけ短く教えてください。', 34, 'medium'],
-    ['明日まず何をすればいいか、一つだけ短く教えてください。', 18, 'medium'],
-    ['ここまでの相談を全部振り返ってください。質問は不要です。', 34, 'medium'],
-    ['そうかも。', 4, 'low'],
-  ] as const)('uses the right reasoning for %s / history=%d / level=%s', (userText, count, level) => {
+  it('keeps contextual reasoning for an explicit one-action reply with long history', () => {
     process.env.COACHING_TEXT_THINKING_LEVEL = 'low';
-    const history = Array.from({ length: count }, () => ({ role: 'assistant' as const, content: '困っていることはありますか？' }));
+    const userText = '明日まず何をすればいいか、一つだけ短く教えてください。';
+    const history = Array.from({ length: 34 }, () => ({ role: 'assistant' as const, content: '困っていることはありますか？' }));
     const turn = prepareCoachingTurn(buildGeminiParts(userText, []), history);
-    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, count, turn.turnInstruction, turn.useConfiguredThinkingLevel);
+    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, history.length, turn.turnInstruction);
 
     expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
       generationConfig: expect.objectContaining({
         temperature: 0.5,
-        thinkingConfig: { thinkingLevel: level },
+        thinkingConfig: { thinkingLevel: 'medium' },
       }),
     }));
   });

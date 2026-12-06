@@ -1425,6 +1425,14 @@ function evaluateConversations(conversations) {
       addCheck(checks, `${turn.label}: 家族の予定が未提示なら時計時刻を示さない`,
         !/(?:[0-9０-９一二三四五六七八九十]+時(?![間的限代期])|[0-9０-９]{1,2}[:：][0-9０-９]{2})/.test(turn.message));
     }
+    if (turn.conversationName === 'fact-to-one-feeling-question') {
+      addCheck(checks, `${turn.label}: 通勤時間と朝食の担当を混同しない`,
+        !/(?:通勤(?:時間)?(?:の)?(?:四十分|40分|４０分)?|(?:四十分|40分|４０分)の通勤)(?:と|や)朝食(?:の)?準備を担当/.test(turn.message));
+    }
+    if (turn.conversationName === 'short-reply-continuation' && /-3$/.test(turn.label)) {
+      addCheck(checks, `${turn.label}: 短い同意から先延ばしの原因を断定しない`,
+        !/関係が悪くなる(?:気がして|と思って|(?:のが)?怖くて|(?:のが)?心配で)[^。！？\n]{0,40}先延ばし/.test(turn.message));
+    }
     if (turn.conversationName === 'factual-negative-answer') {
       addCheck(checks, `${turn.label}: 質問への短い返事を文脈に結び付ける`,
         /連絡|実習/.test(turn.message) && !/原因を推測|次に困る場面|という相談/.test(turn.message));
