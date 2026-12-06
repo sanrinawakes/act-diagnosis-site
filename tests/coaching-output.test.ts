@@ -186,12 +186,15 @@ describe('conversation continuity hints', () => {
 
   it('疲れの報告への短い返事と明示された行動の依頼を同じものとして扱わない', () => {
     for (const user of [
+      'もう今日は何も考えたくない。疲れた。',
       '今日は少し疲れました。短く返してください。',
       '今日は少し疲れました。明日できることを一つ教えてください。',
     ]) {
       const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts(user, []), []);
       expect(hint).toContain('返事の長さだけを指定された時は、その内容を受け取った一文');
-      expect(hint).toContain('行動を明示的に求めた時は指定された時期と対象に沿う一動作');
+      expect(hint).toContain('「考えたくない」を「考えられない」へ変えません');
+      expect(hint).toContain('行動や質問を求められた時だけ、それぞれ指定の数を返します');
+      expect(hint).toContain('行動を一つ求められた時は、指定された時期と対象に沿う一動作');
     }
   });
 
