@@ -181,8 +181,9 @@ describe('conversation continuity hints', () => {
     const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
 
     expect(getCoachingSystemPrompt()).toContain(coachingSingleActionInstruction);
+    expect(coachingConversationPriorityPrompt).toContain(coachingSingleActionInstruction);
     expect(hint).toContain(coachingSingleActionInstruction);
-    expect(hint).toContain('準備、同時にする作業、その後の作業も含めて数える');
+    expect(hint).toContain('準備、同時にする作業、その後の作業も含めて動作を数える');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
 

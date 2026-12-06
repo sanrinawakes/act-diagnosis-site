@@ -68,6 +68,7 @@ describe('criterion for the work in browser coaching', () => {
   it.each([
     '仕事のどの部分を見て、能力がないと判断されそうだと感じているか教えてください。',
     '失敗よりも、能力がないと思われるのが怖いと感じているんですね。\n\n今回の仕事のどんな部分を見て、能力がないと判断されそうだと感じますか。',
+    '能力がないと思われるのが怖いと感じているのですね。\n\n今回の仕事のどのような部分を見て、能力がないと判断されそうだと感じますか。',
     '失敗より、能力がないと思われるのが怖いのですね。今回の仕事の何を見て、能力がないと判断されそうだと感じているか教えてください。',
   ])('accepts a prospective criterion question without requiring the emotion to be restated: %s', (answer) => {
     expect(addressesProspectivePerformanceCriterion(answer)).toBe(true);
