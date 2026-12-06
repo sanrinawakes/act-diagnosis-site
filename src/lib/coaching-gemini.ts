@@ -95,6 +95,7 @@ const LONG_HISTORY_FALLBACK_HEDGE_DELAY_MS = 250;
 const LONG_COACHING_HISTORY_MESSAGES = 18;
 const COACHING_CONTEXT_REASONING_MESSAGES = 2;
 const COACHING_CONTEXT_MAX_TEMPERATURE = 0.5;
+const SHORT_COACHING_TEXT_LIMIT = 80;
 const GEMINI_RETRY_DELAYS_MS = [300];
 const ALERT_SLOW_RESPONSE_MS = 10000;
 const ALERT_THROTTLE_MS = 5 * 60 * 1000;
@@ -341,10 +342,16 @@ export function prepareCoachingTurn(
     ? ''
     : buildResponseStyleHint(text, images.length > 0);
   const turnInstruction = [responseStyle, continuity?.instruction].filter(Boolean).join('\n');
+  const isBriefOpening = historyMessages.length === 0 &&
+    text.length <= SHORT_COACHING_TEXT_LIMIT &&
+    !requestsSingleAnswerFormat(text) &&
+    !requestsDirectWording(text) &&
+    !requestsExplicitClosingQuestion(text);
   return {
     text,
     images,
     turnInstruction,
+    isBriefOpening,
     parts: [{ text }, ...images],
   };
 }
@@ -452,7 +459,7 @@ function buildConversationContinuityHint(
   }
 
   const normalized = text.replace(/\s+/g, ' ').trim();
-  const isShortContinuation = normalized.length <= 80;
+  const isShortContinuation = normalized.length <= SHORT_COACHING_TEXT_LIMIT;
   const rejectsPreviousMove =
     isShortContinuation &&
     /^(?:できない|無理|やりたくない|したくない|もうやっている|毎回(?:言って|伝えて)いる|何度も(?:言って|伝えて)いる)[。！!？?]*$/.test(
@@ -573,7 +580,8 @@ export async function generateCoachingText(params: {
         modelName,
         isImageRequest,
         params.historyMessages.length,
-        turn.turnInstruction
+        turn.turnInstruction,
+        turn.isBriefOpening
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -829,7 +837,8 @@ export function createJsonLineStream(params: {
             modelName,
             isImageRequest,
             params.historyMessages.length,
-            turn.turnInstruction
+            turn.turnInstruction,
+            turn.isBriefOpening
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(

@@ -126,6 +126,23 @@ describe('coaching model configuration', () => {
   });
 
   it.each([
+    ['仕事のことでちょっと落ち込んでいます。', 'low'],
+    ['明日の朝にできることを一つだけ教えてください。', 'medium'],
+    ['断る最初の一言はどうすればいいですか？', 'medium'],
+  ] as const)('uses the right reasoning for the opening %s', (userText, level) => {
+    process.env.COACHING_TEXT_THINKING_LEVEL = 'low';
+    const turn = prepareCoachingTurn(buildGeminiParts(userText, []), []);
+    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, 0, turn.turnInstruction, turn.isBriefOpening);
+
+    expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      generationConfig: expect.objectContaining({
+        temperature: 0.5,
+        thinkingConfig: { thinkingLevel: level },
+      }),
+    }));
+  });
+
+  it.each([
     '3回前に伝えた締切時刻も踏まえて、今日最初に直す箇所を一つだけ、質問なしで答えてください。',
     '今日最初に直す箇所を一つだけ、質問なしで答えてください。',
     '締切時刻も踏まえて、今日最初にする行動を一つだけ、質問なしで答えてください。',
