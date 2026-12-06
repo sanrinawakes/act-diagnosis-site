@@ -80,6 +80,18 @@ describe('support attachment storage', () => {
     expect(isSafeAttachmentPath(image.path!)).toBe(true);
   });
 
+  it('keeps the existing storage name for safe ASCII chat attachments', async () => {
+    const [image] = await uploadImageAttachments({
+      files: [new File([png], 'acti-e2e-white.png', { type: 'image/png' })],
+      folder: `chat/${ownerId}/2026-12-06`,
+      supabaseUrl: 'https://database.example.test',
+      serviceRoleKey: 'test-role-key',
+    });
+
+    expect(image.path).toMatch(/\/[a-f0-9-]{36}-acti-e2e-white\.png\.png$/);
+    expect(image.name).toBe('acti-e2e-white.png');
+  });
+
   it.each([
     [jpName, 'attachment-1.png'],
     ['screenshot.png', 'attachment-1-screenshot.png'],
