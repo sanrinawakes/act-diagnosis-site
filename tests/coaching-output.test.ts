@@ -21,6 +21,7 @@ import {
 } from '../src/lib/coaching-gemini';
 import {
   coachingConversationPriorityPrompt,
+  coachingSingleActionInstruction,
   getCoachingSystemPrompt,
   getContextualizedPrompt,
 } from '../src/data/coaching-system-prompt';
@@ -170,7 +171,18 @@ describe('conversation continuity hints', () => {
     const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
 
     expect(hint).toContain('受け取った内容を一文で返し、行動を勧めない');
-    expect(hint).toContain('行動を求められた場合は、本人が指定した時期');
+    expect(hint).toContain('既に求められた内容と数を保って');
+    expect(stripInternalResponseStyleHint(hint)).toBe(user);
+  });
+
+  it('一つの行動を頼まれた時は準備と後続の動作まで数える指示を直近の入力に添える', () => {
+    const user = '明日まず何をすればいいか、一つだけ短く教えてください。';
+    const parts = buildGeminiParts(user, []);
+    const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
+
+    expect(getCoachingSystemPrompt()).toContain(coachingSingleActionInstruction);
+    expect(hint).toContain(coachingSingleActionInstruction);
+    expect(hint).toContain('準備、同時にする作業、その後の作業も含めて数える');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
 

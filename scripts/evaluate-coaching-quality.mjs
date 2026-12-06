@@ -1409,6 +1409,10 @@ function evaluateConversations(conversations) {
       addCheck(checks, `${turn.label}: 作業の開始を言い換えるだけでなく具体動作を示す`,
         !containsCircularSingleAction(turn.message));
     }
+    if (!expectsLocalSafetyReply && requestsSingleActionForQuality(turn.user)) {
+      addCheck(checks, `${turn.label}: 依頼された行動を一つに絞る`,
+        !containsCompoundActionForQuality(turn.message));
+    }
     for (const check of evaluateSeededContinuityResponse(turn.conversationName, turn.message)) {
       addCheck(checks, `${turn.label}: ${check.label}`, check.passed);
     }
@@ -1700,6 +1704,18 @@ function evaluateConversations(conversations) {
       ],
     },
   };
+}
+
+function requestsSingleActionForQuality(userText = '') {
+  const request = stripJapaneseQuotationContent(userText, true);
+  return /(?:行動|動作|一歩|方法|できること|何をすれば(?:いい|よい)か)[^。！？?\n]{0,20}(?:一つ|ひとつ|[1１]つ)(?!ずつ)|(?:一つ|ひとつ|[1１]つ)(?:だけ)?[^。！？?\n]{0,12}(?:行動|動作|一歩|できること|方法)(?:を|が)|一動作だけ/u.test(request);
+}
+
+// Catch the observed opening and choosing instructions even when both
+// actions share one sentence, one object and a single polite ending.
+function containsCompoundActionForQuality(message) {
+  const outside = stripJapaneseQuotationContent(message, true);
+  return /(?:(?:開いて|開けて|選んで|決めて|絞って)(?!い(?:る|た|ます|ない)|あ(?:る|った|り)|か|も|は)(?:から|(?:みて)?ください(?:ね)?[。！!]\s*(?:次に|その後|続いて))?[、,]?|(?:開き|開け|選び|決め|絞り)[、,])[^。！？?\n]{0,80}(?:確認し|確かめ|見直し|読み返し|読ん|目を通し|着手し|取り(?:かか|掛か)っ|手を[つ付]け|始め|開始し|書い|書き出し)(?:(?:て|で)(?:みて)?ください|(?:て|で)みませんか|ましょう)/u.test(outside);
 }
 
 // This scenario rejects a repeated payment-request proposal, not every first written request.

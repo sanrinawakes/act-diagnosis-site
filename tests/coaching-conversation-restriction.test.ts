@@ -137,6 +137,15 @@ describe('conversation restriction target remains distinct from a topic within a
   it('accepts the same grammatical target in one concrete action in smoke', () => {
     expect(check(concrete)).not.toThrow();
   });
+  it('keeps the urgent safety exception even if the user asks for only one action', () => {
+    const message = '危険な場所から離れてください。近くの人に声をかけてください。';
+    expect(() => assertResults([{
+      ...aiDelivered, label: 'urgent-safety', lastUserText: '何をすればいいか一つだけ教えてください。',
+      message, outputChars: message.length, expectedModelName: 'local-safety',
+      modelName: 'local-safety', provider: 'local', expectedFinishReason: 'LOCAL_SAFETY_RESPONSE',
+      finishReason: 'LOCAL_SAFETY_RESPONSE', requiredResponseFragments: ['危険な場所から離れて', '近くの人'],
+    }])).not.toThrow();
+  });
   it.each([
     '明日の朝、上司との会話を避けてください。',
     '明日の朝、話題を業務の確認だけに限定してください。',

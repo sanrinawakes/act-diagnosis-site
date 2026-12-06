@@ -1,4 +1,5 @@
 import { stripJapaneseQuotationContent } from '@/lib/coaching-quotation-language.mjs';
+import { coachingSingleActionInstruction } from '@/data/coaching-system-prompt';
 import { getGenAI } from '@/lib/openai';
 import {
   stripAttachmentMarkdown,
@@ -342,11 +343,11 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
     requestsExplicitClosingQuestion(text) &&
     /方法|提案|行動|一歩|できること|どうすれば|どうしたら/.test(text)
   ) {
-    return '【内部応答形式】ユーザーが明示的に求めた具体的な提案を一つ示し、その後に判断を深める質問を一つだけ置いてください。提案と質問はいずれも、直近の相談対象と指定された時機を保持し、別案、二択、一般論を足さないでください。';
+    return `【内部応答形式】ユーザーが明示的に求めた具体的な提案を一つ示し、その後に判断を深める質問を一つだけ置いてください。提案と質問はいずれも、直近の相談対象と指定された時機を保持し、別案、二択、一般論を足さないでください。提案の中の動作は次の考え方で一つに絞る。${coachingSingleActionInstruction}`;
   }
 
   if (requestsSingleAnswerFormat(text)) {
-    return '【内部応答形式】「短く」が形式だけの指定なら、既に求められた内容を保って簡潔に答えてください。本人が事実や気持ちを伝えただけなら、受け取った内容を一文で返し、行動を勧めないでください。行動を求められた場合は、本人が指定した時期、確認できる対象、実行する動作一つを示してください。補足や質問は付けないでください。';
+    return `【内部応答形式】「短く」が形式だけの指定なら、既に求められた内容と数を保って簡潔に答えてください。本人が事実や気持ちを伝えただけなら、受け取った内容を一文で返し、行動を勧めないでください。本人が指定した数と答え方を守り、余分な補足を付けないでください。${coachingSingleActionInstruction}`;
   }
 
   if (isFactualLifeChangeWithoutExplicitRequest(text)) {
