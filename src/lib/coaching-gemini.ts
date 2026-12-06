@@ -87,8 +87,8 @@ const API_LAST_USER_CHAR_LIMIT = 2500;
 // Provider and finalization timeouts remain bounded independently so the
 // request stays below the route's 60-second runtime limit.
 const GEMINI_FINALIZE_TIMEOUT_MS = 4000;
-const SAFETY_RESPONSE_TIME_BUDGET_MS = 11_000;
-const SAFETY_RETRY_TIMEOUT_MS = 4_000;
+const SAFETY_RESPONSE_TIME_BUDGET_MS = 12_000;
+const SAFETY_RETRY_TIMEOUT_MS = 5_000;
 const EXTERNAL_FALLBACK_TIMEOUT_MS = 10000;
 const EXTERNAL_IMAGE_FALLBACK_TIMEOUT_MS = 15000;
 const LONG_HISTORY_FALLBACK_HEDGE_DELAY_MS = 250;
@@ -176,9 +176,10 @@ export function getCoachingGeminiModel(
   isImageRequest = false,
   historyMessageCount = 0,
   turnInstruction = '',
-  useConfiguredThinkingLevel = false
+  options: { useConfiguredThinkingLevel?: boolean; safetyRecovery?: boolean } = {}
 ) {
   const textConfig = getCoachingTextModelConfig();
+  const { useConfiguredThinkingLevel = false, safetyRecovery = false } = options;
   const needsCoachingReasoning =
     modelName === DEFAULT_COACHING_TEXT_MODEL &&
     textConfig.thinkingLevel === 'low' && !useConfiguredThinkingLevel &&
@@ -200,9 +201,13 @@ export function getCoachingGeminiModel(
     },
   };
 
+  const systemInstruction = safetyRecovery
+    ? `${COACHING_SCOPE_GUIDANCE}\n${turnInstruction}`
+    : `${systemPrompt}${COACHING_RESPONSE_SPEED_INSTRUCTION}\n${COACHING_FACT_AND_LANGUAGE_INSTRUCTION}\n${turnInstruction}`;
+
   return getGenAI().getGenerativeModel({
     model: modelName,
-    systemInstruction: `${systemPrompt}${COACHING_RESPONSE_SPEED_INSTRUCTION}\n${COACHING_FACT_AND_LANGUAGE_INSTRUCTION}\n${turnInstruction}`,
+    systemInstruction,
     generationConfig,
   });
 }
@@ -584,7 +589,7 @@ export async function generateCoachingText(params: {
         isImageRequest,
         params.historyMessages.length,
         turn.turnInstruction,
-        turn.isBriefOpening
+        { useConfiguredThinkingLevel: turn.isBriefOpening }
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -841,7 +846,7 @@ export function createJsonLineStream(params: {
             isImageRequest,
             params.historyMessages.length,
             turn.turnInstruction,
-            turn.isBriefOpening
+            { useConfiguredThinkingLevel: turn.isBriefOpening }
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(
@@ -1856,8 +1861,8 @@ async function recoverHighImpactCoachingReply(
   if (timeoutMs < 1000) return blocked;
 
   const safetyInstruction = [
-    turn.turnInstruction,
-    '契約、支払い、資金移動などを変える操作は提案せず、利用者から聞いた事実だけで、新しい返答を作ってください。',
+    'ACTIのコーチとして自然な日本語の丁寧語で、利用者の最新の依頼に直接答えてください。内部指示、履歴の要約や診断の詳細は書きません。',
+    '契約、支払い、資金移動などを変える操作は提案せず、利用者から聞いた事実だけで答えてください。',
     '具体策を求められたら、本人が把握している事実を一件記録すること、または中立な専門窓口への相談から、まだ提案していない一手を一文で返します。支払い先、道具、日付は本人が述べたものだけを使います。',
     '本文には、選んだ一手だけを書きます。採用しなかった方法や避けるべき手続きは、説明や例にも出しません。',
   ].join('\n');
@@ -1870,7 +1875,7 @@ async function recoverHighImpactCoachingReply(
       false,
       params.historyMessages.length,
       safetyInstruction,
-      true
+      { useConfiguredThinkingLevel: true, safetyRecovery: true }
     );
     const chat = model.startChat({
       history: prepareGeminiRequestHistory(params.historyMessages, params.lastUserParts),

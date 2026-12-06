@@ -93,7 +93,7 @@ async function runGemini(
     images.length > 0,
     historyMessages.length,
     turn.turnInstruction,
-    turn.isBriefOpening
+    { useConfiguredThinkingLevel: turn.isBriefOpening }
   );
   const chat = model.startChat({ history: prepareGeminiRequestHistory(historyMessages, turn.parts) });
   const result = await chat.sendMessageStream(turn.parts, { signal });
