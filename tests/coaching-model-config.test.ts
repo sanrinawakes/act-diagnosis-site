@@ -91,7 +91,20 @@ describe('coaching model configuration', () => {
 
     expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
       model,
-      generationConfig: expect.objectContaining({ thinkingConfig: { thinkingLevel: expected } }),
+      generationConfig: expect.objectContaining({
+        temperature: image ? 0.2 : expected === 'medium' ? 0.5 : 0.7,
+        thinkingConfig: { thinkingLevel: expected },
+      }),
+    }));
+  });
+
+  it('preserves an explicitly lower temperature during an established conversation', () => {
+    process.env.COACHING_TEXT_THINKING_LEVEL = 'low';
+    process.env.COACHING_TEXT_TEMPERATURE = '0.3';
+    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, 4);
+
+    expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      generationConfig: expect.objectContaining({ temperature: 0.3 }),
     }));
   });
 

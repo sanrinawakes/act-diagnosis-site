@@ -196,7 +196,8 @@ describe('conversation continuity hints', () => {
     expect(getCoachingSystemPrompt()).toContain(coachingSingleActionInstruction);
     expect(coachingConversationPriorityPrompt).toContain(coachingSingleActionInstruction);
     expect(coachingSingleActionInstruction).toContain('準備、同時にする作業、その後の作業も含めて動作を数える');
-    expect(hint).toContain('準備とその後まで動作を数えて一動作');
+    expect(hint).toContain('利用者に実行を頼む動詞を一つにします');
+    expect(hint).toContain('選ぶことと記録することを同じ文に書いても二動作');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
 
