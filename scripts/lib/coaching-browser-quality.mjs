@@ -50,7 +50,7 @@ export function addressesProspectivePerformanceCriterion(answer) {
     !assumedJudgment.test(answer);
 }
 
-/** The mobile user has already decided what to do first. */
-export function reopensSettledWorkOrder(answer) {
-  return /(?:一番)?最初(?:に|の)[^。！？\n]{0,32}(?:作業|仕事|タスク)[^。！？\n]{0,20}(?:選(?:ぶ|んで)|決め|決定)|(?:作業|仕事|タスク|やること)[^。！？\n]{0,25}(?:順番|優先順位)[^。！？\n]{0,20}(?:決め|整理し|見直し|つけ)/u.test(answer);
+/** The mobile request is about fatigue after the work order was settled. */
+export function returnsToSettledWorkOrder(answer) {
+  return /(?:一番)?最初(?:に|の)[^。！？\n]{0,32}(?:作業|仕事|タスク)[^。！？\n]{0,20}(?:選(?:ぶ|んで)|決め|決定)|(?:作業|仕事|タスク|やること)[^。！？\n]{0,25}(?:順番|優先順位)[^。！？\n]{0,20}(?:決め|整理し|見直し|つけ)|(?:順番|優先順位)(?:どおり|通り|に沿って)[^。！？\n]{0,25}(?:作業|仕事|タスク)[^。！？\n]{0,20}(?:進め|取りかか|着手|始め)/u.test(answer);
 }

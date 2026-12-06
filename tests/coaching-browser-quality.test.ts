@@ -4,7 +4,7 @@ import {
   asksForCompletionCriterion,
   asksForConcretePerformanceCriterion,
   chainsActionAfterSelection,
-  reopensSettledWorkOrder,
+  returnsToSettledWorkOrder,
 } from '../scripts/lib/coaching-browser-quality.mjs';
 
 describe('one action in browser coaching', () => {
@@ -90,15 +90,16 @@ describe('mobile move following a settled work order', () => {
   it.each([
     '明日、手元の作業一覧から一番最初に行う作業を一つだけ選んでください。',
     '明日は、仕事の優先順位をもう一度整理してください。',
-  ])('detects an attempt to redo the earlier choice: %s', (answer) => {
-    expect(reopensSettledWorkOrder(answer)).toBe(true);
+    '明日、決まった作業の順番どおりに最初の作業だけを進めてください。',
+  ])('rejects actions for the previous goal after the user asks about fatigue: %s', (answer) => {
+    expect(returnsToSettledWorkOrder(answer)).toBe(true);
   });
 
   it.each([
     '明日、仕事の合間に5分だけ休憩を取ってください。',
     '明日は、できる範囲で仕事を早めに切り上げてみてください。',
   ])('accepts an action that can relieve fatigue: %s', (answer) => {
-    expect(reopensSettledWorkOrder(answer)).toBe(false);
+    expect(returnsToSettledWorkOrder(answer)).toBe(false);
     expect(chainsActionAfterSelection(answer)).toBe(false);
   });
 });

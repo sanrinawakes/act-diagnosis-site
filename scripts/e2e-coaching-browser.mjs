@@ -17,7 +17,7 @@ import {
   addressesProspectivePerformanceCriterion,
   asksForCompletionCriterion,
   chainsActionAfterSelection,
-  reopensSettledWorkOrder,
+  returnsToSettledWorkOrder,
 } from './lib/coaching-browser-quality.mjs';
 
 const args = new Map(
@@ -1085,7 +1085,7 @@ async function testMobileEnterAndButton(page) {
     /明日/.test(answer) &&
       /ください/.test(answer) &&
       answer.trim() !== earlierWorkOrderAnswer?.trim() &&
-      !reopensSettledWorkOrder(answer) &&
+      !returnsToSettledWorkOrder(answer) &&
       !chainsActionAfterSelection(answer) &&
       !/という相談ですね/.test(answer) &&
       !/(?:しまい|しまって|しまう)[、,][^。！？?\n]{0,80}(?:眺め|歩い|休ん|深呼吸|書い|確認|送っ)/.test(answer) &&
