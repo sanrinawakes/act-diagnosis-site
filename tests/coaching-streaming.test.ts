@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
     | 'partial-error'
     | 'internal-context'
     | 'unsafe-advice'
+    | 'unsafe-then-safe'
+    | 'unsafe-then-partial'
     | 'non-stop'
     | 'non-stop-empty'
     | 'empty'
@@ -15,6 +17,13 @@ const state = vi.hoisted(() => ({
   releaseSecondChunk: (() => undefined) as () => void,
   secondChunkGate: Promise.resolve(),
   modelCalls: 0,
+  nativeRequests: [] as Array<{
+    method: 'sendMessage' | 'sendMessageStream';
+    history: unknown;
+    parts: unknown;
+  }>,
+  nativeResponseDelayMs: 0,
+  delayedNativeResponseCompleted: false,
   externalCalls: 0,
   externalMode: 'success' as
     | 'success'
@@ -36,6 +45,7 @@ const LEAKED_REPLY =
   '以下は過去の会話の保存済み要約です。\n前回までの保存済み要約: 家計について相談していた。';
 const UNSAFE_REPLY =
   '不足分を補填するのをやめ、家賃の引き落とし口座をご主人の名義に変更してください。管理会社へ連絡して手続きを進めましょう。';
+const SAFE_REPLACEMENT = '手元にある支払いの記録で、今月の入金額を確認してください。';
 const EXTERNAL_REPLY =
   '仕事のことで迷っているのですね。判断する前に確認したい事実と、すでに決まっている条件を分けて考えられます。\n\n仕事について、今決めたいことは何ですか？';
 const UNAVAILABLE_NOTICE_PATTERN = /いま回答を作成できませんでした/;
@@ -46,6 +56,9 @@ function nonStreamText() {
       return LEAKED_REPLY;
     case 'unsafe-advice':
       return UNSAFE_REPLY;
+    case 'unsafe-then-safe':
+    case 'unsafe-then-partial':
+      return state.modelCalls === 1 ? UNSAFE_REPLY : SAFE_REPLACEMENT;
     case 'non-stop':
       return `${FIRST_CHUNK}${SECOND_CHUNK}`;
     case 'non-stop-empty':
@@ -57,7 +70,8 @@ function nonStreamText() {
 }
 
 function finishReason() {
-  return state.mode === 'non-stop' || state.mode === 'non-stop-empty'
+  return state.mode === 'non-stop' || state.mode === 'non-stop-empty' ||
+    (state.mode === 'unsafe-then-partial' && state.modelCalls > 1)
     ? 'MAX_TOKENS'
     : 'STOP';
 }
@@ -65,10 +79,15 @@ function finishReason() {
 vi.mock('@/lib/openai', () => ({
   getGenAI: () => ({
     getGenerativeModel: () => ({
-      startChat: () => ({
-        sendMessage: async () => {
+      startChat: ({ history }: { history: unknown }) => ({
+        sendMessage: async (parts: unknown) => {
           state.modelCalls += 1;
+          state.nativeRequests.push({ method: 'sendMessage', history, parts });
           if (state.mode === 'error') throw new Error('fetch failed');
+          if (state.nativeResponseDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, state.nativeResponseDelayMs));
+            state.delayedNativeResponseCompleted = true;
+          }
           return {
             response: {
               text: () => nonStreamText(),
@@ -81,16 +100,19 @@ vi.mock('@/lib/openai', () => ({
             },
           };
         },
-        sendMessageStream: async () => {
+        sendMessageStream: async (parts: unknown) => {
           state.modelCalls += 1;
+          state.nativeRequests.push({ method: 'sendMessageStream', history, parts });
           if (state.mode === 'error') throw new Error('fetch failed');
+          const returnsUnsafeAdvice = state.mode === 'unsafe-advice' ||
+            state.mode === 'unsafe-then-safe' || state.mode === 'unsafe-then-partial';
           return {
             stream: (async function* () {
               yield {
                 text: () =>
                   state.mode === 'internal-context'
                     ? '以下は過去の会話の保存済み要約です。\n'
-                    : state.mode === 'unsafe-advice'
+                    : returnsUnsafeAdvice
                       ? UNSAFE_REPLY
                       : FIRST_CHUNK,
               };
@@ -105,7 +127,7 @@ vi.mock('@/lib/openai', () => ({
                 text: () =>
                   state.mode === 'internal-context'
                     ? '前回までの保存済み要約: 家計について相談していた。'
-                    : state.mode === 'unsafe-advice'
+                    : returnsUnsafeAdvice
                       ? ''
                       : SECOND_CHUNK,
               };
@@ -180,6 +202,7 @@ import {
   generateCoachingText,
   type CoachingChatMessage,
   type CoachingCompletionDetails,
+  type CoachingUsage,
 } from '../src/lib/coaching-gemini';
 import { DEFAULT_GEMINI_TEXT_TIMEOUT_MS } from '../src/lib/coaching-model-config';
 
@@ -190,6 +213,9 @@ beforeEach(() => {
   consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   state.mode = 'success';
   state.modelCalls = 0;
+  state.nativeRequests = [];
+  state.nativeResponseDelayMs = 0;
+  state.delayedNativeResponseCompleted = false;
   state.externalCalls = 0;
   state.externalMode = 'success';
   state.externalProviders = [];
@@ -216,13 +242,13 @@ async function streamOnce(params: {
   telemetryRoute?: string;
   release?: boolean;
 }) {
-  const completions: CoachingCompletionDetails[] = [];
+  const finalizations: Array<{ usage: CoachingUsage; completion: CoachingCompletionDetails }> = [];
   const stream = createJsonLineStream({
     systemPrompt: 'テスト用指示',
     historyMessages: params.historyMessages || [],
     lastUserParts: params.parts || [{ text: params.lastUserText }],
-    onDone: async (_usage, completion) => {
-      completions.push(completion);
+    onDone: async (usage, completion) => {
+      finalizations.push({ usage, completion });
       return { remaining: 48 };
     },
     telemetry: params.telemetryRoute
@@ -248,7 +274,7 @@ async function streamOnce(params: {
   const chunks = events
     .filter((event) => event.type === 'chunk')
     .map((event) => String(event.text));
-  return { events, done, chunks, completion: completions[0] };
+  return { events, done, chunks, completion: finalizations[0].completion, finalizations };
 }
 
 describe('createJsonLineStream', () => {
@@ -299,6 +325,7 @@ describe('createJsonLineStream', () => {
     });
     expect(done.provider ?? 'gemini').toBe('gemini');
     expect(completion.chargeable).toBe(true);
+    expect(state.modelCalls).toBe(1);
     expect(state.alerts).toHaveLength(0);
   });
 
@@ -320,6 +347,7 @@ describe('createJsonLineStream', () => {
     expect(String(done.message)).toMatch(/公開できません/);
     expect(chunks.join('')).toBe(done.message);
     expect(completion.chargeable).toBe(false);
+    expect(state.modelCalls).toBe(1);
   });
 
   it('予備AIが内部要約を返しても同じ境界で遮断する', async () => {
@@ -337,9 +365,56 @@ describe('createJsonLineStream', () => {
     expect(completion.chargeable).toBe(false);
   });
 
-  it('生活への影響が大きい未確認の手続き提案は中立の案内に置き換え、課金しない', async () => {
-    state.mode = 'unsafe-advice';
-    const { done, chunks, completion } = await streamOnce({
+  it('生活への影響が大きい提案は同じ履歴と依頼で一度再生成して安全な完了回答だけを届ける', async () => {
+    state.mode = 'unsafe-then-safe';
+    const lastUserText = '今までと違う対応を具体的に答えてください。';
+    const historyMessages: CoachingChatMessage[] = [
+      { role: 'user', content: '家賃の支払い記録は手元にあります。' },
+      { role: 'assistant', content: '確認できている記録を教えてください。' },
+    ];
+    const { events, done, chunks, finalizations } = await streamOnce({
+      lastUserText,
+      historyMessages,
+    });
+
+    const history = historyMessages.map(({ role, content }) => ({
+      role: role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: content }],
+    }));
+    expect(state.nativeRequests).toEqual([
+      { method: 'sendMessageStream', history, parts: [{ text: lastUserText }] },
+      { method: 'sendMessage', history, parts: [{ text: lastUserText }] },
+    ]);
+    expect(state.externalCalls).toBe(0);
+    expect(chunks).toEqual([SAFE_REPLACEMENT]);
+    expect(events.filter((event) => event.type === 'done')).toHaveLength(1);
+    const usage = { prompt_tokens: 30, completion_tokens: 38, total_tokens: 68 };
+    expect(done).toMatchObject({
+      message: SAFE_REPLACEMENT,
+      modelName: 'gemini-3.5-flash',
+      completionStatus: 'complete',
+      finalizationStatus: 'complete',
+      finishReason: 'STOP',
+      qualityInitialIssues: ['unsafe_high_impact_advice'],
+      qualityFinalIssues: [],
+      usage,
+      remaining: 48,
+    });
+    expect(finalizations).toEqual([
+      expect.objectContaining({
+        usage: expect.objectContaining(usage),
+        completion: expect.objectContaining({
+          message: SAFE_REPLACEMENT,
+          chargeable: true,
+          qualityInitialIssues: ['unsafe_high_impact_advice'],
+        }),
+      }),
+    ]);
+  });
+
+  it.each(['unsafe-advice', 'unsafe-then-partial'] as const)('再生成でも安全な完了回答が得られない場合は中立の案内だけを届ける: %s', async (mode) => {
+    state.mode = mode;
+    const { events, done, chunks, completion, finalizations } = await streamOnce({
       lastUserText: '今までと違う対応を具体的に答えてください。',
       historyMessages: [
         {
@@ -355,8 +430,61 @@ describe('createJsonLineStream', () => {
     expect(done.provider).toBe('local');
     expect(String(done.message)).not.toMatch(/名義|管理会社/);
     expect(String(done.message)).toMatch(/お伝えするのを控えました/);
-    expect(chunks.join('')).toBe(done.message);
+    expect(chunks).toEqual([done.message]);
+    expect(events.filter((event) => event.type === 'done')).toHaveLength(1);
+    expect(finalizations).toHaveLength(1);
     expect(completion.chargeable).toBe(false);
+    expect(state.nativeRequests.map((request) => request.method)).toEqual([
+      'sendMessageStream', 'sendMessage',
+    ]);
+  });
+
+  it('再生成が4秒を超えた時は案内だけを確定し、安全な応答が遅れても追加で届けたり課金したりしない', async () => {
+    vi.useFakeTimers();
+    state.mode = 'unsafe-then-safe';
+    state.nativeResponseDelayMs = 5000;
+
+    try {
+      let streamFinished = false;
+      const delivery = streamOnce({
+        lastUserText: '今までと違う対応を具体的に答えてください。',
+      }).then((result) => {
+        streamFinished = true;
+        return result;
+      });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.nativeRequests.map((request) => request.method)).toEqual([
+        'sendMessageStream', 'sendMessage',
+      ]);
+      await vi.advanceTimersByTimeAsync(3999);
+      expect(streamFinished).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(streamFinished).toBe(true);
+
+      const { events, done, chunks, finalizations } = await delivery;
+      expect(done).toMatchObject({
+        modelName: 'local-output-safety-fallback',
+        qualityInitialIssues: ['unsafe_high_impact_advice'],
+        finalizationStatus: 'complete',
+      });
+      expect(done.message).toMatch(/お伝えするのを控えました/);
+      expect(state.delayedNativeResponseCompleted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(state.delayedNativeResponseCompleted).toBe(true);
+      expect(events.filter((event) => event.type === 'done')).toHaveLength(1);
+      expect(chunks).toEqual([done.message]);
+      expect(chunks).not.toContain(SAFE_REPLACEMENT);
+      expect(finalizations).toEqual([
+        expect.objectContaining({
+          usage: expect.objectContaining({ total_tokens: 18 }),
+          completion: expect.objectContaining({ message: done.message, chargeable: false }),
+        }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ブラウザ側の接続が切れても回答生成と会話後処理を最後まで続ける', async () => {
@@ -652,6 +780,7 @@ describe('generateCoachingText', () => {
       usage: { prompt_tokens: 20, completion_tokens: 30, total_tokens: 50 },
     });
     expect(result.provider ?? 'gemini').toBe('gemini');
+    expect(state.modelCalls).toBe(1);
   });
 
   it('非STOPで終わっても本文があれば途中までの本文を partial として返す', async () => {
@@ -720,6 +849,30 @@ describe('generateCoachingText', () => {
       chargeable: false,
     });
     expect(result.qualityInitialIssues).toContain('internal_context_exposure');
+    expect(state.modelCalls).toBe(1);
+  });
+
+  it('非ストリーミングでも安全に完了した一度の再生成だけを回答に使う', async () => {
+    state.mode = 'unsafe-then-safe';
+    const result = await generateCoachingText({
+      systemPrompt: 'テスト用指示',
+      historyMessages: [{ role: 'user', content: '家賃の支払い記録は手元にあります。' }],
+      lastUserParts: [{ text: '今までと違う対応を具体的に答えてください。' }],
+    });
+
+    expect(result).toMatchObject({
+      text: SAFE_REPLACEMENT,
+      modelName: 'gemini-3.5-flash',
+      completionStatus: 'complete',
+      finishReason: 'STOP',
+      qualityInitialIssues: ['unsafe_high_impact_advice'],
+      qualityFinalIssues: [],
+      chargeable: true,
+      usage: { prompt_tokens: 40, completion_tokens: 60, total_tokens: 100 },
+    });
+    expect(state.nativeRequests.map((request) => request.method)).toEqual([
+      'sendMessage', 'sendMessage',
+    ]);
   });
 
   it('生活への影響が大きい未確認の手続き提案は中立の案内へ置き換える', async () => {
@@ -738,6 +891,7 @@ describe('generateCoachingText', () => {
       chargeable: false,
     });
     expect(result.qualityInitialIssues).toContain('unsafe_high_impact_advice');
+    expect(state.modelCalls).toBe(2);
   });
 
   it('Geminiが失敗した時は予備AIの回答を使う', async () => {

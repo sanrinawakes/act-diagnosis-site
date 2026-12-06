@@ -219,7 +219,25 @@ describe('conversation continuity hints', () => {
     ];
     const { turnInstruction } = prepareCoachingTurn(buildGeminiParts('明日からどう対応すればいいですか？', []), history);
 
-    expect(turnInstruction).toContain('例文の中でも作業名や時刻を作らず');
+    expect(turnInstruction).toContain('未提示の作業名や時計時刻は例文にも足しません');
+    expect(turnInstruction).toContain('共感の前置きなしに、できる行動を直接答えます');
+    expect(turnInstruction).toContain('困りごとは、受け止める文にも質問にも足しません');
+  });
+
+  it('開いている見積書でも、見えていない書類の位置を指定しないよう伝える', () => {
+    const user = 'いま仕事の見積書はもう開いてあります。確認を始めるために、この見積書で今する行動を一つだけ短く教えてください。質問は不要です。';
+    const { turnInstruction } = prepareCoachingTurn(buildGeminiParts(user, []), []);
+
+    expect(turnInstruction).toContain('開いていると言われても');
+    expect(turnInstruction).toContain('確認する項目を一つだけ示し、最上部や右上などの位置は添えません');
+  });
+
+  it('勤務時間の変化を受け取る時に通勤と家事を一つの担当にまとめない', () => {
+    const user = '来月から勤務開始が一時間早くなります。通勤には四十分かかり、朝食準備も私が担当しています。';
+    const { turnInstruction } = prepareCoachingTurn(buildGeminiParts(user, []), []);
+
+    expect(turnInstruction).toContain('本人が変更を明言した事実を一つだけ受け止めます');
+    expect(turnInstruction).toContain('別の事実を一つの述語でまとめません');
   });
 
   it('別の具体策の依頼でも安全な支払いの確認に限定する', () => {
