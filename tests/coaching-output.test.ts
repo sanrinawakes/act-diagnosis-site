@@ -164,6 +164,23 @@ describe('conversation continuity hints', () => {
     expect(hint).toContain('添付画像を実際に確認');
     expect(hint).toContain('利用範囲の説明');
   });
+
+  it('短さだけの指定を行動提案の依頼に変えない', () => {
+    const user = '今日は少し疲れました。短く返してください。';
+    const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
+
+    expect(hint).toContain('受け取った内容を一文で返し、行動を勧めない');
+    expect(hint).toContain('行動を求められた場合は、本人が指定した時期');
+    expect(stripInternalResponseStyleHint(hint)).toBe(user);
+  });
+
+  it('断る文面には未提示の理由を足さないよう指示する', () => {
+    const parts = buildGeminiParts('急な依頼を角を立てずに断る一言を教えてください。', []);
+    const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
+
+    expect(hint).toContain('断る意思と相手への配慮だけ');
+    expect(hint).toContain('未確認の理由');
+  });
 });
 
 describe('prepareGeminiHistory', () => {
