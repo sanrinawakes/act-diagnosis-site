@@ -51,6 +51,7 @@ describe('criterion for the work in browser coaching', () => {
     '相手はどの点を見て仕事ぶりを判断すると思いますか？',
     'この仕事で、判断の目安を一つ整理してみてください。',
     'この仕事では、何が評価の基準になりそうですか？',
+    '今回の仕事で、相手が判断の材料にする具体的な点はどこでしょうか？',
   ])('accepts a concrete work-focused question or action: %s', (answer) => {
     expect(asksForConcretePerformanceCriterion(answer)).toBe(true);
   });

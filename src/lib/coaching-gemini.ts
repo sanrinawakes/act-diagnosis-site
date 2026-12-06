@@ -168,14 +168,16 @@ export function getCoachingGeminiModel(
   systemPrompt: string,
   modelName = getCoachingTextModelConfig().model,
   isImageRequest = false,
-  historyMessageCount = 0
+  context: { historyMessageCount: number; userText: string } = { historyMessageCount: 0, userText: '' }
 ) {
   const textConfig = getCoachingTextModelConfig();
-  const needsContextReasoning =
-    historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES &&
+  const needsCoachingReasoning =
     modelName === DEFAULT_COACHING_TEXT_MODEL &&
-    textConfig.thinkingLevel === 'low';
-  const textThinkingLevel = needsContextReasoning ? 'medium' : textConfig.thinkingLevel;
+    textConfig.thinkingLevel === 'low' &&
+    (context.historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES ||
+      requestsSingleAnswerFormat(context.userText) ||
+      requestsExplicitClosingQuestion(context.userText));
+  const textThinkingLevel = needsCoachingReasoning ? 'medium' : textConfig.thinkingLevel;
   const generationConfig = {
     temperature: isImageRequest
       ? COACHING_IMAGE_TEMPERATURE
@@ -361,14 +363,14 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
   }
 
   if (requestsSingleAnswerFormat(text)) {
-    return '【内部応答形式】先に、本人が何を求めたかを確認してください。前の答えの短縮なら、余計な語を削り、内容と数を保ってください。事実や気持ちを述べて返答の長さだけ指定された時は、受け取った内容を一文で返し、行動を勧めないでください。行動を一つ求められた場合は、準備とその後まで動作を数え、指定の時期と対象に沿う一動作だけで終えてください。';
+    return '【内部応答形式】先に、本人が何を求めたかを確認してください。前の答えの短縮なら、余計な語を削り、内容と数を保ってください。事実や気持ちを述べて返答の長さだけ指定された時は、受け取った内容を一文で返し、行動を勧めないでください。短い相談の整理なら、相談の対象が分かる具体的な一点を一問で尋ねます。二択や進行の宣言は添えないでください。行動を一つ求められた場合は、準備とその後まで動作を数え、指定の時期と対象に沿う一動作だけで終えてください。';
   }
 
   if (isFactualLifeChangeWithoutExplicitRequest(text)) {
     return '【内部応答形式】本人が追加した事実を一文で短く受け止めてください。気持ちを聞いたことがなく、本人がまだ話していなければ、今回の変化をどう感じているかを一つ尋ねてください。すでに同じことを聞いている場合は聞き直さず、新しい事実に関係する別の一点を尋ねるか、その事実を受け取ったところで終えてください。未申告の負担、感情、解決策は足さないでください。';
   }
 
-  return '';
+  return '【内部応答形式】最後の発言で本人が頼んだことを先に確認してください。短い相談の整理なら、相談の対象が分かる具体的な一点を一問で尋ねます。どちらから話すかという選択肢、進行の宣言、二つ目の問いを添えないでください。発言が報告、会話の確認、文案なら、それに直接答えてください。';
 }
 
 function isFactualLifeChangeWithoutExplicitRequest(text: string) {
@@ -524,7 +526,7 @@ export async function generateCoachingText(params: {
         params.systemPrompt,
         modelName,
         isImageRequest,
-        params.historyMessages.length
+        { historyMessageCount: params.historyMessages.length, userText: lastUserText }
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -779,7 +781,7 @@ export function createJsonLineStream(params: {
             params.systemPrompt,
             modelName,
             isImageRequest,
-            params.historyMessages.length
+            { historyMessageCount: params.historyMessages.length, userText: lastUserText }
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(
@@ -1856,7 +1858,7 @@ function requestsSingleAnswerFormat(text: string) {
   const withoutRepeatedQuestionComplaint = text
     .replace(/同じ質問(?:は|を)?(?:しない|しないで|不要)/g, '')
     .replace(/(?:一つ|ひとつ|1つ)(?:隣|前|後ろ|横|上|下|先)/g, '');
-  return /(?:(?:一つ|ひとつ|1つ)(?:だけ)?.{0,24}(?:教|提案|答|挙|示|伝|お願)|(?:教|提案|答|挙|示|伝|お願).{0,24}(?:一つ|ひとつ|1つ)(?:だけ)?|一言(?:だけ|で)|最初の一言|質問(?:は|を)?(?:なし|不要|しない)|短く(?:答|教|返))/.test(
+  return /(?:(?:一つ|ひとつ|1つ)(?:だけ)?.{0,24}(?:教|提案|答|挙|示|伝|お願)|(?:教|提案|答|挙|示|伝|お願).{0,24}(?:一つ|ひとつ|1つ)(?:だけ)?|一言(?:だけ|で)|最初の一言|質問(?:は|を)?(?:なし|不要|しない)|短く(?:答|教|返|整理))/.test(
     withoutRepeatedQuestionComplaint
   );
 }

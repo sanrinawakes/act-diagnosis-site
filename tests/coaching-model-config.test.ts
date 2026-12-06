@@ -86,11 +86,24 @@ describe('coaching model configuration', () => {
     ['gemini-3.6-flash', 'low', false, 18, 'low'],
   ] as const)('uses the right thinking level for %s / %s / image=%s / history=%d', (model, configured, image, historyCount, expected) => {
     process.env.COACHING_TEXT_THINKING_LEVEL = configured;
-    getCoachingGeminiModel('Fixture prompt', model, image, historyCount);
+    getCoachingGeminiModel('Fixture prompt', model, image, { historyMessageCount: historyCount, userText: '仕事の相談です。' });
 
     expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
       model,
       generationConfig: expect.objectContaining({ thinkingConfig: { thinkingLevel: expected } }),
+    }));
+  });
+
+  it.each([
+    '今日は少し疲れました。短く返してください。',
+    '仕事のことで少し落ち込んでいます。短く整理を手伝ってください。',
+  ])('uses more reasoning when the user explicitly constrains the response format: %s', (userText) => {
+    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, {
+      historyMessageCount: 0,
+      userText,
+    });
+    expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      generationConfig: expect.objectContaining({ thinkingConfig: { thinkingLevel: 'medium' } }),
     }));
   });
 });

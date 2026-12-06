@@ -200,6 +200,15 @@ describe('conversation continuity hints', () => {
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
 
+  it('短い相談の整理では二択を避けて具体的な一点を尋ねる', () => {
+    const user = '仕事のことで少し落ち込んでいます。短く整理を手伝ってください。';
+    const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
+
+    expect(hint).toContain('具体的な一点を一問で尋ねます');
+    expect(hint).toContain('二択や進行の宣言は添えない');
+    expect(stripInternalResponseStyleHint(hint)).toBe(user);
+  });
+
   it('断る文面には未提示の理由を足さないよう指示する', () => {
     const parts = buildGeminiParts('急な依頼を角を立てずに断る一言を教えてください。', []);
     const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
