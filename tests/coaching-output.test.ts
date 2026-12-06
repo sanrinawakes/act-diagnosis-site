@@ -171,8 +171,8 @@ describe('conversation continuity hints', () => {
     const user = 'その言葉を聞いて少し残念でした。短く返してください。';
     const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
 
-    expect(hint).toContain('受け取った内容を一文で返し、行動を勧めない');
-    expect(hint).toContain('前の答えの短縮なら、余計な語を削り、内容と数を保って');
+    expect(hint).toContain('長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します');
+    expect(hint).toContain('短縮なら内容と数を保ちます');
     expect(hint).not.toContain('資料を開いて確認する');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
@@ -196,7 +196,7 @@ describe('conversation continuity hints', () => {
     expect(getCoachingSystemPrompt()).toContain(coachingSingleActionInstruction);
     expect(coachingConversationPriorityPrompt).toContain(coachingSingleActionInstruction);
     expect(coachingSingleActionInstruction).toContain('準備、同時にする作業、その後の作業も含めて動作を数える');
-    expect(hint).toContain('準備とその後まで動作を数え');
+    expect(hint).toContain('準備とその後まで動作を数えて一動作');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
 

@@ -28,7 +28,7 @@ export function asksForConcretePerformanceCriterion(answer) {
   const bundledFactors = /(?:言動|行動|結果|状態|評価|判断|状況|反応|作業|成果(?:物)?)\s*(?:や|または|あるいは)\s*(?:言動|行動|結果|状態|評価|判断|状況|反応|作業|成果(?:物)?)/u;
   const explicitCriterion = /(?:評価|判断)(?:の?(?:基準|目安|材料)|される(?:点|部分|ポイント))/u;
   const elicitsCriterion = /何|ど(?:の|んな|う|れ|こ)|一つ|ひとつ|1つ|具体的に|整理して|確かめて/u;
-  const observableFactor = /(?:何|ど(?:の(?:ような)?|んな)(?:点|部分|ところ|こと))を(?:見て|もって)[^。！？\n]{0,38}(?:判断|評価|思われ|見られ|そう思う)|どの(?:点|部分|あたり)(?:を|で|から)[^。！？\n]{0,24}(?:判断|評価)/u;
+  const observableFactor = /(?:何|どこ|ど(?:の(?:ような)?|んな)(?:点|部分|ところ|こと))を(?:見て|もって)[^。！？\n]{0,38}(?:判断|評価|思われ|見られ|そう思う)|どの(?:点|部分|あたり)(?:を|で|から)[^。！？\n]{0,24}(?:判断|評価)/u;
   const workResult = /(?:仕事|作業|成果|出来|仕上がり|求められ)[^。！？\n]{0,40}(?:どこまで|どの程度|何ができていれば|何を満たせば|どんな出来)[^。！？\n]{0,35}(?:十分|合格|必要|安心|満た|見て|評価|判断)/u;
   return answer.split(/(?<=[。！？?\n])/u).some((sentence) =>
     asksUser.test(sentence) &&
@@ -52,5 +52,7 @@ export function addressesProspectivePerformanceCriterion(answer) {
 
 /** The mobile request is about fatigue after the work order was settled. */
 export function returnsToSettledWorkOrder(answer) {
-  return /(?:一番)?最初(?:に|の)[^。！？\n]{0,32}(?:作業|仕事|タスク)[^。！？\n]{0,20}(?:選(?:ぶ|んで)|決め|決定)|(?:作業|仕事|タスク|やること)[^。！？\n]{0,25}(?:順番|優先順位)[^。！？\n]{0,20}(?:決め|整理し|見直し|つけ)|(?:順番|優先順位)(?:どおり|通り|に沿って)[^。！？\n]{0,25}(?:作業|仕事|タスク)[^。！？\n]{0,20}(?:進め|取りかか|着手|始め)/u.test(answer);
+  const revisitsSelection = /(?:一番)?最初(?:に|の)[^。！？\n]{0,32}(?:作業|仕事|タスク)[^。！？\n]{0,20}(?:選(?:ぶ|んで)|決め|決定)|(?:作業|仕事|タスク|やること)[^。！？\n]{0,25}(?:順番|優先順位)[^。！？\n]{0,20}(?:決め|整理し|見直し|つけ)/u;
+  const prescribesSettledWork = /(?:順番(?:どおり|通り|に沿って)[^。！？\n]{0,25}|決まった最初の)(?:作業|仕事|タスク)(?:だけ)?を(?:行って|進めて|始めて)(?:みて)?ください/u;
+  return revisitsSelection.test(answer) || prescribesSettledWork.test(answer);
 }

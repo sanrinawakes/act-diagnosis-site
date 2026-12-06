@@ -73,6 +73,7 @@ describe('criterion for the work in browser coaching', () => {
     '失敗よりも、能力がないと思われるのが怖いと感じているんですね。\n\n今回の仕事のどんな部分を見て、能力がないと判断されそうだと感じますか。',
     '能力がないと思われるのが怖いと感じているのですね。\n\n今回の仕事のどのような部分を見て、能力がないと判断されそうだと感じますか。',
     '失敗より、能力がないと思われるのが怖いのですね。今回の仕事の何を見て、能力がないと判断されそうだと感じているか教えてください。',
+    '能力がないと思われるのが怖いのですね。\n\n相手は、仕事のどこを見て能力を判断しそうですか？',
   ])('accepts a prospective criterion question without requiring the emotion to be restated: %s', (answer) => {
     expect(addressesProspectivePerformanceCriterion(answer)).toBe(true);
   });
@@ -91,6 +92,7 @@ describe('mobile move following a settled work order', () => {
     '明日、手元の作業一覧から一番最初に行う作業を一つだけ選んでください。',
     '明日は、仕事の優先順位をもう一度整理してください。',
     '明日、決まった作業の順番どおりに最初の作業だけを進めてください。',
+    '明日、決まった最初の作業だけを行ってください。',
   ])('rejects actions for the previous goal after the user asks about fatigue: %s', (answer) => {
     expect(returnsToSettledWorkOrder(answer)).toBe(true);
   });
