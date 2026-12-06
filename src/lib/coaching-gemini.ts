@@ -91,6 +91,7 @@ const EXTERNAL_FALLBACK_TIMEOUT_MS = 10000;
 const EXTERNAL_IMAGE_FALLBACK_TIMEOUT_MS = 15000;
 const LONG_HISTORY_FALLBACK_HEDGE_DELAY_MS = 250;
 const LONG_COACHING_HISTORY_MESSAGES = 18;
+const COACHING_CONTEXT_REASONING_MESSAGES = 4;
 const GEMINI_RETRY_DELAYS_MS = [300];
 const ALERT_SLOW_RESPONSE_MS = 10000;
 const ALERT_THROTTLE_MS = 5 * 60 * 1000;
@@ -170,11 +171,11 @@ export function getCoachingGeminiModel(
   historyMessageCount = 0
 ) {
   const textConfig = getCoachingTextModelConfig();
-  const needsLongHistoryReasoning =
-    historyMessageCount >= LONG_COACHING_HISTORY_MESSAGES &&
+  const needsContextReasoning =
+    historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES &&
     modelName === DEFAULT_COACHING_TEXT_MODEL &&
     textConfig.thinkingLevel === 'low';
-  const textThinkingLevel = needsLongHistoryReasoning ? 'medium' : textConfig.thinkingLevel;
+  const textThinkingLevel = needsContextReasoning ? 'medium' : textConfig.thinkingLevel;
   const generationConfig = {
     temperature: isImageRequest
       ? COACHING_IMAGE_TEMPERATURE

@@ -78,7 +78,8 @@ describe('coaching model configuration', () => {
   });
 
   it.each([
-    ['gemini-3.5-flash', 'low', false, 17, 'low'],
+    ['gemini-3.5-flash', 'low', false, 3, 'low'],
+    ['gemini-3.5-flash', 'low', false, 4, 'medium'],
     ['gemini-3.5-flash', 'low', false, 18, 'medium'],
     ['gemini-3.5-flash', 'low', true, 18, 'minimal'],
     ['gemini-3.5-flash', 'minimal', false, 18, 'minimal'],

@@ -141,7 +141,9 @@ function isNonAssertiveConcern(clause) {
 }
 
 function concernSubject(clause, expression, fromUser) {
-  const explicitSelf = clause.replace(/^(?:自分自身|自分|自身)(?=は|が)/u, fromUser ? '私' : 'あなた');
+  // An unqualified ご自身 in the coach's reply addresses the user.
+  const addressed = fromUser ? clause : clause.replace(/^ご自身(?=は|が)/u, 'あなた');
+  const explicitSelf = addressed.replace(/^(?:自分自身|自分|自身)(?=は|が)/u, fromUser ? '私' : 'あなた');
   const ownPrefix = explicitSelf.slice(0, expression.exec(explicitSelf)?.index || 0);
   // An event (感情が強くなりそうなのが...) is the object of a feeling.
   // Preserve an explicit outer topic/actor such as 同僚は before that event.

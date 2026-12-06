@@ -25,7 +25,7 @@ export function asksForCompletionCriterion(answer) {
 
 /** Checking a performance criterion requires an observable aspect of the work. */
 export function asksForConcretePerformanceCriterion(answer) {
-  const bundledFactors = /(?:言動|行動|結果|状態|評価|判断|状況|反応)\s*(?:や|または|あるいは)\s*(?:言動|行動|結果|状態|評価|判断|状況|反応)/u;
+  const bundledFactors = /(?:言動|行動|結果|状態|評価|判断|状況|反応|作業|成果(?:物)?)\s*(?:や|または|あるいは)\s*(?:言動|行動|結果|状態|評価|判断|状況|反応|作業|成果(?:物)?)/u;
   const explicitCriterion = /(?:評価|判断)(?:の?(?:基準|目安|材料)|される(?:点|部分|ポイント))/u;
   const elicitsCriterion = /何|ど(?:の|んな|う|れ)|一つ|ひとつ|1つ|具体的に|整理して|確かめて/u;
   const observableFactor = /(?:何|ど(?:の(?:ような)?|んな)(?:点|部分|ところ|こと))を(?:見て|もって)[^。！？\n]{0,38}(?:判断|評価|思われ|見られ|そう思う)|どの(?:点|部分|あたり)(?:を|で|から)[^。！？\n]{0,24}(?:判断|評価)/u;

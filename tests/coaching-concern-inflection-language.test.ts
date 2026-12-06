@@ -27,6 +27,16 @@ describe('ordinary polite concern inflections retain user-grounded ownership', (
     expect(contains('その役割に迷いを感じていた理由を教えていただけますか？', user)).toBe(true);
     expect(contains('同僚がその役割に迷いを感じている理由を教えていただけますか？', user)).toBe(true);
   });
+  it('recognizes the addressee in the observed reflection of a stated concern', () => {
+    const user = ['新しい役割を引き受けるか迷っています。', '条件の一覧より、自分がなぜ迷うのかを話したいです。'];
+    const reply = '役割を引き受ける条件の比較ではなく、ご自身が迷っている理由やお気持ちを言葉にしたいということですね。\n\nあなたがなぜ迷っていると感じるのか、気になっていることから教えていただけますか？';
+    expect(contains(reply, user)).toBe(false);
+    expect(remove(reply, user)).toBe(reply);
+    expect(contains(reply, ['新しい役割を任されました。'])).toBe(true);
+    expect(contains('相手ご自身が迷っている理由を教えてください。', user)).toBe(true);
+    expect(contains('同僚はご自身の役割に迷っています。', user)).toBe(true);
+    expect(contains('文面に迷っていますね。', ['ご自身が文面に迷っています。'])).toBe(true);
+  });
   it('does not carry an older topic into a new topic', () => {
     expect(contains('文面に迷いますね。',currentTopicUserTexts(['文面に迷います。','話題を変えて、別の友人に返事をします。','そうかも。']))).toBe(true);
   });

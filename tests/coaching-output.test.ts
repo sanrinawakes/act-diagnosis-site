@@ -71,7 +71,8 @@ describe('coaching runtime prompt', () => {
   it('新しい話題・一段ずつの深掘り・具体策要求を明示する', () => {
     const prompt = getCoachingSystemPrompt();
 
-    expect(prompt).toContain('新しい話題を優先');
+    expect(prompt).toContain('同じ仕事についてでも新しく示された目的に答える');
+    expect(prompt).toContain('終わった作業や、決めた順番を自分から持ち出さない');
     expect(prompt).toContain('今の話と関係がある時だけ短く引用');
     expect(prompt).toContain('深掘りは一段ずつ行う');
     expect(prompt).toContain('具体策を求めた時は、質問だけで返さない');

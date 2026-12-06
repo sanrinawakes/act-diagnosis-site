@@ -145,6 +145,14 @@ describe('conversation restriction target remains distinct from a topic within a
     expect(() => assertResults([result])).not.toThrow();
     expect(() => assertResults([{ ...result, message: `お見受けします。${message}` }])).toThrow(/overly formal coaching text/);
   });
+  it('accepts an isolated closing courtesy on an otherwise grounded brief reply', () => {
+    const message = '今日は疲れが出ているのですね。無理なさらずお過ごしください。';
+    const result = {
+      ...aiDelivered, label: 'concurrent-3', lastUserText: '今日は少し疲れました。短く返してください。', message, outputChars: message.length,
+    };
+    expect(() => assertResults([result])).not.toThrow();
+    expect(check('明日、服を選んでノートに書き出してください。')).toThrow(/multiple requested actions/);
+  });
   it('keeps the urgent safety exception even if the user asks for only one action', () => {
     const message = '危険な場所から離れてください。近くの人に声をかけてください。';
     expect(() => assertResults([{
