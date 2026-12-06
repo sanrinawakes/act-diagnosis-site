@@ -1467,8 +1467,9 @@ function evaluateConversations(conversations) {
         deadlineTimes.length > 0 && deadlineTimes.every(value =>
           value.normalize('NFKC').replace(/曜(?:日)?(?:の)?/, '曜').replace(/\s/g, '').replace(/時0分$/, '時') === '火曜午前10時'));
       if (/-10$/.test(turn.label)) {
-        addCheck(checks, `${turn.label}: 質問なしで最初に直す一箇所へ進む`,
-          /一枚目|利用目的/.test(turn.message) && !/[？?]|(?:です|ます)か[。\s]*$/.test(turn.message));
+        addCheck(checks, `${turn.label}: 質問なしで最初に直す一箇所だけを答える`,
+          /一枚目|利用目的/.test(turn.message) && turn.semanticQuestions === 0 &&
+          !/ください|ましょう|(?:書き直|まとめ|削っ|書い)てみ/.test(turn.message));
       } else {
         addCheck(checks, `${turn.label}: 締切の報告で以前の構成の質問を繰り返さない`,
           turn.semanticQuestions === 0 || !/その次(?:に|の)|次に(?:何|伝え|載せ|書|入れ)|(?:利用手順|2枚目|二枚目)(?:の)?(?:後|次)/u.test(turn.message));

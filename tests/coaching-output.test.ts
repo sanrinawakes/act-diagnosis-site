@@ -125,6 +125,14 @@ describe('conversation continuity hints', () => {
     expect(turn.parts).toEqual([{ text: '何も言わない' }]);
   });
 
+  it('短い同意では会話継続の指示だけを使い、新しい相談として質問を追加しない', () => {
+    const turn = prepareCoachingTurn(buildGeminiParts('そうかも。', []), history);
+
+    expect(turn.turnInstruction).toContain('行動や質問を追加しない');
+    expect(turn.turnInstruction).toContain('了承なら、その依頼に応じる');
+    expect(turn.turnInstruction).not.toContain('【内部応答形式】');
+  });
+
   it('拒否された提案を言い換えて繰り返さない指示を加える', () => {
     const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts('できない', []), [
       {

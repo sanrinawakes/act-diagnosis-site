@@ -328,10 +328,11 @@ export function prepareCoachingTurn(
   const text = extractTextFromParts(lastUserParts);
   const images = lastUserParts.filter((part): part is GeminiImagePart => 'inlineData' in part);
   // Only application-authored instructions enter the system prompt. Conversation text stays separate.
-  const turnInstruction = [
-    buildResponseStyleHint(text, images.length > 0),
-    buildConversationContinuityHint(text, historyMessages),
-  ].filter(Boolean).join('\n');
+  const continuity = buildConversationContinuityHint(text, historyMessages);
+  const responseStyle = continuity?.isBriefReply && images.length === 0
+    ? ''
+    : buildResponseStyleHint(text, images.length > 0);
+  const turnInstruction = [responseStyle, continuity?.instruction].filter(Boolean).join('\n');
 
   return { text, images, turnInstruction, parts: [{ text }, ...images] };
 }
@@ -368,6 +369,7 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
     return [
       '【内部応答形式】短縮なら内容と数を保ちます。直前の答えの短縮だけなら、元の動詞、対象、方法、実行日はそのまま残し、余分な言葉だけを削ります。元の答えにない道具は足しません。',
       '長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します。短い相談の整理には、二択や進行の宣言を添えず、具体的な一点を一問で尋ねます。',
+      '一つと指定されたものが、作業する箇所、答え、候補、文案なら、その指定された対象だけを一文で返します。箇所を尋ねられた時はその箇所を答え、具体的な編集や作業の方法を足しません。',
       '行動を一つ求められた時は、指定された時間帯に利用者が実行する動詞を一つにします。選ぶことと記録することを同じ文に書いても二動作です。記録する対象が未選択なら選ぶ動作だけを返します。実行できる一動作を一文で書き、すでに済んだ準備、依頼を言い直す前置き、追加の質問は添えません。',
       '見積書や資料が手元にあるとだけ確認できている場合は、まだ作成・記入する書類か、届いて確認する書類かは不明です。金額や編集箇所を補わず、まず文書の内容を変えない一動作を選びます。',
       '話す直前の行動を求められ、本人が文案を使えそうだと答えていたら、すでに了承された言葉をそのまま尊重します。読み返す道具を必須にせず、そのタイミングでできる一動作だけ返します。後で決めたいという判断は先回りしません。',
@@ -381,9 +383,9 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
 
   return [
     '【内部応答形式】最後の発言の目的を確認します。締切や完了の報告だけなら、新しい事実を一文で受け止めて終えます。以前の段取りは聞き直しません。話題を確認された時は、本人が最後に絞り直した論点を一文で答えます。本人の比較は残し、以前に挙がった他の話題は含めません。',
-    '相談の整理では、二択や進行の宣言は添えないで、本人が述べた具体的な一点を一問で尋ねます。本人が迷いの理由を深掘りしたい時は、その選択で何が引っかかったかを聞きます。以前と同じ意味の質問は出しません。相手の反応を心配だと補足された時は、その心配を受け止め、返答の文面をまた聞かないでください。',
+    '相談の整理では、二択や進行の宣言は添えないで、本人が述べた具体的な一点を一問で尋ねます。本人が理由を深掘りしたい時は、すでに尋ねた引っかかりを聞き直さず、その選択をした場合のどの具体的な変化が迷いにつながるかを一つ聞きます。相手の反応を心配だと補足された時は、その心配を受け止め、返答の文面をまた聞かないでください。',
     '具体策は本人が指定した数に合わせ、指定がなければ一つを先に答えます。相手の行動や本人が言った気持ちを手掛かりにし、本人が書いていない迷い、不安、困りごとを質問の前提にしません。',
-    '返信の文案が示されたら、文面の実際の言葉を読み、相手の申し出に答える言葉があるかを確認します。今後の挨拶だけで相手の申し出への返答も済んだと扱わず、触れていない点だけを伝えます。',
+    '返信の文案が示されたら、文面の実際の言葉を読み、相手の申し出を受け取ったことが伝わるかを確認します。今後の挨拶だけなら、申し出を受け取った言葉がないと伝えます。申し出の承諾や手続きは本人が求めた時だけ扱います。',
   ].join('\n');
 }
 
@@ -418,7 +420,7 @@ function buildConversationContinuityHint(
   historyMessages: CoachingChatMessage[]
 ) {
   if (!historyMessages.some((message) => message.role === 'assistant' && message.content)) {
-    return '';
+    return null;
   }
 
   const normalized = text.replace(/\s+/g, ' ').trim();
@@ -446,7 +448,7 @@ function buildConversationContinuityHint(
     !answersWithSilence &&
     !tentativeAgreement
   ) {
-    return '';
+    return null;
   }
 
   const instructions = [
@@ -465,8 +467,7 @@ function buildConversationContinuityHint(
 
   if (tentativeAgreement) {
     instructions.push(
-      '- 短い同意は直前の内容への暫定的な回答として扱い、本人が話していない過去、原因、感情まで肯定した証拠にしない。',
-      '- 直前に申し出た文案や説明を了承されたら、その内容を返す。新しい依頼のない単なる同意なら、確認できた本人の言葉を一文で受け止めて終える。'
+      '- 単なる短い同意には、本人がすでに述べたことを一文で受け止めて終える。行動や質問を追加しない。直前に申し出た文案・説明への了承なら、その依頼に応じる。'
     );
   }
 
@@ -485,7 +486,10 @@ function buildConversationContinuityHint(
     );
   }
 
-  return instructions.join('\n');
+  return {
+    instruction: instructions.join('\n'),
+    isBriefReply: rejectsPreviousMove || answersWithSilence || tentativeAgreement,
+  };
 }
 
 export function compactCoachingMessages(
