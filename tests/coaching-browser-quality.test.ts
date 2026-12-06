@@ -76,6 +76,7 @@ describe('criterion for the work in browser coaching', () => {
     '能力がないと思われるのが怖いと感じているのですね。\n\n今回の仕事のどのような部分を見て、能力がないと判断されそうだと感じますか。',
     '失敗より、能力がないと思われるのが怖いのですね。今回の仕事の何を見て、能力がないと判断されそうだと感じているか教えてください。',
     '能力がないと思われるのが怖いのですね。\n\n相手は、仕事のどこを見て能力を判断しそうですか？',
+    '相手は仕事の何を見て、能力を判断しそうでしょうか。',
   ])('accepts a prospective criterion question without requiring the emotion to be restated: %s', (answer) => {
     expect(addressesProspectivePerformanceCriterion(answer)).toBe(true);
   });
@@ -84,6 +85,8 @@ describe('criterion for the work in browser coaching', () => {
     '能力がないと思われるのが怖くて、取りかかりづらくなっているのですね。今回の仕事で、周りから今後どのように見られそうと感じていますか？',
     '仕事のどの部分を見て、能力がないと判断されたと感じましたか？',
     '能力がないと判断されたのですね。何を見て判断されたのか教えてください。',
+    '相手は仕事の何を見て、能力を評価したと思いますか？',
+    '相手はあなたの能力を判断しそうでしょうか。',
   ])('rejects a repeated appraisal or an assumed past judgment: %s', (answer) => {
     expect(addressesProspectivePerformanceCriterion(answer)).toBe(false);
   });

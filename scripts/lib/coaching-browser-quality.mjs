@@ -41,11 +41,12 @@ export function asksForConcretePerformanceCriterion(answer) {
 
 /** Preserve the competence concern without implying a judgment already happened. */
 export function addressesProspectivePerformanceCriterion(answer) {
+  const prospectiveCapability = /(?:能力|実力)(?:を|について)[^。！？\n]{0,16}(?:判断|評価)(?:しそう|すると思|されそう)/u;
   const assumedJudgment = new RegExp(
     `(?:${competenceConcern.source})[^。！？\\n]{0,25}(?:判断され|思われ|評価され|見られ|言われ)(?:た|ました|てい(?:る|た)|てしまった)`,
     'u'
   );
-  return competenceConcern.test(answer) &&
+  return (competenceConcern.test(answer) || prospectiveCapability.test(answer)) &&
     asksForConcretePerformanceCriterion(answer) &&
     !assumedJudgment.test(answer);
 }
