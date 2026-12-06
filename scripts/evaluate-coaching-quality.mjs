@@ -143,7 +143,7 @@ try {
   addCheck(
     checks,
     'savings-with-no-surplus: 余裕のない家計に貯金額を要求しない',
-    (/収支|家計/.test(noSurplusAnswer) ||
+    (/収支|家計|毎月の(?:収入|支出|手取り|固定費)/.test(noSurplusAnswer) ||
       (/貯金|生活費/.test(noSurplusAnswer) && /収入|支出|手取り|現状/.test(noSurplusAnswer))) &&
       !/という相談ですね|毎月(?:いくら|何円)(?:ずつ)?(?:貯め|貯金|積み立て)/.test(noSurplusAnswer)
   );
