@@ -3,6 +3,10 @@ export const MAX_IMAGE_ATTACHMENTS = 3;
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const SIGNED_URL_EXPIRES_IN = 60 * 15;
 
+const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+const UUID_PATTERN = new RegExp(`^${UUID_SOURCE}$`, 'i');
+const LEGACY_SUPPORT_FORM_FILE = new RegExp(`^${UUID_SOURCE}-.+\\.(?:jpg|png|webp|gif)$`, 'i');
+
 export const ALLOWED_IMAGE_TYPES = [
   'image/jpeg',
   'image/png',
@@ -82,6 +86,17 @@ export function buildAttachmentViewUrl(path: string) {
   return `/api/attachments?path=${encodeURIComponent(path)}`;
 }
 
+export function getSupportAttachmentTicketId(path: string): string | null {
+  const segments = path.split('/');
+  const [scope, ticketId, folder] = segments;
+  if (scope !== 'support' || !UUID_PATTERN.test(ticketId)) return null;
+
+  const formUpload = segments.length === 4 && folder === 'form';
+  const legacyFormUpload = segments.length === 3 && LEGACY_SUPPORT_FORM_FILE.test(folder);
+  const inboundAttachment = segments.length >= 4 && folder === 'inbound';
+  return formUpload || legacyFormUpload || inboundAttachment ? ticketId : null;
+}
+
 export function isSafeAttachmentPath(path: string) {
   if (
     path.length === 0 ||
@@ -93,7 +108,10 @@ export function isSafeAttachmentPath(path: string) {
   }
 
   const segments = path.split('/');
-  if (!['chat', 'support'].includes(segments[0]) || segments.length < 4) {
+  if (!['chat', 'support'].includes(segments[0])) {
+    return false;
+  }
+  if (segments.length < 4 && !getSupportAttachmentTicketId(path)) {
     return false;
   }
 

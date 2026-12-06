@@ -57,7 +57,8 @@ export async function uploadImageAttachments({
     for (const file of files) {
       const extension = fileExtensionFromMimeType(file.type);
       const safeName = sanitizeFileName(file.name);
-      const path = `${folder}/${crypto.randomUUID()}-${safeName}.${extension}`;
+      // Storage keys must be ASCII. The original name is only a display label.
+      const path = `${folder}/${crypto.randomUUID()}.${extension}`;
       const buffer = Buffer.from(await file.arrayBuffer());
 
       const { error: uploadError } = await supabase.storage

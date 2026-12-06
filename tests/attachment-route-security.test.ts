@@ -12,7 +12,7 @@ describe('attachment route security', () => {
     );
 
     expect(source).toContain('canReadAttachment');
-    expect(source).toContain(".eq('id', ticketMatch[1])");
+    expect(source).toContain(".eq('id', ticketId)");
     expect(source).toContain(".eq('id', userId)");
     expect(source).toContain('createSignedUrl(path, SIGNED_URL_EXPIRES_IN)');
     expect(source).toContain("Cache-Control', 'private, no-store'");
