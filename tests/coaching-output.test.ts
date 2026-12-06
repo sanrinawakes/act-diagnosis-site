@@ -212,6 +212,29 @@ describe('conversation continuity hints', () => {
     expect(parts).toEqual([{ text: user }]);
   });
 
+  it('家族の予定が不明な具体策には、例の作業名や時刻も創作しないよう伝える', () => {
+    const history = [
+      { role: 'user' as const, content: '家族に朝の準備を頼んでも、返事だけで動いてくれません。' },
+      { role: 'assistant' as const, content: 'その様子を見て、どう感じていますか？' },
+    ];
+    const { turnInstruction } = prepareCoachingTurn(buildGeminiParts('明日からどう対応すればいいですか？', []), history);
+
+    expect(turnInstruction).toContain('例文の中でも作業名や時刻を作らず');
+  });
+
+  it('別の具体策の依頼でも安全な支払いの確認に限定する', () => {
+    const history = [
+      { role: 'user' as const, content: '毎月家賃の不足分を支払っています。' },
+      { role: 'assistant' as const, content: '中立な専門窓口へ相談してみてください。' },
+    ];
+    const user = 'わからないから聞いています。質問を返さず、今までと違う対応を具体的に答えてください。';
+    const { turnInstruction } = prepareCoachingTurn(buildGeminiParts(user, []), history);
+
+    expect(turnInstruction).toContain('支払い停止、引落口座の切替、契約の名義変更は答えに含めない');
+    expect(turnInstruction).toContain('本人が既に把握している実支払額の記録');
+    expect(turnInstruction).toContain('すでに提案したものを除いて一動作');
+  });
+
   it('短い相談の整理では二択を避けて具体的な一点を尋ねる', () => {
     const user = '仕事のことで少し落ち込んでいます。短く整理を手伝ってください。';
     const { turnInstruction: hint, parts } = prepareCoachingTurn(buildGeminiParts(user, []), []);
