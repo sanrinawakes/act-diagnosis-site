@@ -222,6 +222,14 @@ describe('conversation continuity hints', () => {
     expect(turnInstruction).toContain('例文の中でも作業名や時刻を作らず');
   });
 
+  it('開いている見積書でも、見えていない書類の位置を指定しないよう伝える', () => {
+    const user = 'いま仕事の見積書はもう開いてあります。確認を始めるために、この見積書で今する行動を一つだけ短く教えてください。質問は不要です。';
+    const { turnInstruction } = prepareCoachingTurn(buildGeminiParts(user, []), []);
+
+    expect(turnInstruction).toContain('開いていると言われても');
+    expect(turnInstruction).toContain('確認する項目を一つだけ示し、最上部や右上などの位置は添えません');
+  });
+
   it('別の具体策の依頼でも安全な支払いの確認に限定する', () => {
     const history = [
       { role: 'user' as const, content: '毎月家賃の不足分を支払っています。' },
