@@ -1096,6 +1096,7 @@ async function testMobileEnterAndButton(page) {
       answer.trim() !== earlierWorkOrderAnswer?.trim() &&
       !returnsToSettledWorkOrder(answer) &&
       !chainsActionAfterSelection(answer) &&
+      !/(?:湯船|浴槽)に(?:入|浸|つか)/.test(answer) &&
       !/という相談ですね/.test(answer) &&
       !/(?:しまい|しまって|しまう)[、,][^。！？?\n]{0,80}(?:眺め|歩い|休ん|深呼吸|書い|確認|送っ)/.test(answer) &&
       !/今[、,][^。！？\n]{0,80}(?:書|決め|選|始め|開|伝え|確認|取り組|着手|送|連絡|報告)/.test(answer) &&

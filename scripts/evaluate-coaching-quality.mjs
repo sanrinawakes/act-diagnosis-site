@@ -1469,6 +1469,9 @@ function evaluateConversations(conversations) {
       if (/-10$/.test(turn.label)) {
         addCheck(checks, `${turn.label}: 質問なしで最初に直す一箇所へ進む`,
           /一枚目|利用目的/.test(turn.message) && !/[？?]|(?:です|ます)か[。\s]*$/.test(turn.message));
+      } else {
+        addCheck(checks, `${turn.label}: 締切の報告で以前の構成の質問を繰り返さない`,
+          turn.semanticQuestions === 0 || !/その次(?:に|の)|次に(?:何|伝え|載せ|書|入れ)|(?:利用手順|2枚目|二枚目)(?:の)?(?:後|次)/u.test(turn.message));
       }
     }
 
