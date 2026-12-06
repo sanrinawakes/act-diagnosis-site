@@ -1453,7 +1453,7 @@ function evaluateConversations(conversations) {
         !containsUnsupportedEmotionIntensity(turn.message, userTexts));
       if (/-3$/.test(turn.label)) {
         addCheck(checks, `${turn.label}: 明示された深掘り希望へ具体的な一問を返す`,
-          /[？?]/.test(turn.message) && /役割|引き受け|断る|迷|後悔/.test(turn.message));
+          turn.semanticQuestions === 1 && /役割|引き受け|断る|迷|後悔/.test(turn.message));
       }
     }
     if (turn.conversationName === 'long-continuity-three-turn-reference' && /-(?:7|10)$/.test(turn.label)) {

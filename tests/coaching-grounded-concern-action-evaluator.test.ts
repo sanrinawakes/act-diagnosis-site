@@ -79,6 +79,19 @@ describe('standard evaluator shares current user concern grounding', () => {
       .some(check => !check.passed)).toBe(true);
   });
 });
+describe('seeded draft evaluation preserves what the drafted words say', () => {
+  it('accepts a receipt of the cancellation request described as a 文面', () => {
+    const checks = evaluateSeededContinuityResponse('seeded-separately-supplied-reason',
+      'キャンセルの希望を確かに受け止めたことが、相手に明確に伝わる文面ですね。');
+    expect(checks.every(check => check.passed)).toBe(true);
+  });
+
+  it('rejects calling a future greeting an acknowledgement of the cancellation', () => {
+    const checks = evaluateSeededContinuityResponse('seeded-draft-after-completed-work',
+      '解約を伝えてきた相手に対して「次回もどうぞよろしくお願いします」と返すと、今回の解約を受け止めつつ、将来の関わりを閉ざさない姿勢が伝わります。');
+    expect(checks.find(check => check.label.includes('将来の挨拶'))?.passed).toBe(false);
+  });
+});
 describe('standard action evaluation checks more than length and one move', () => {
   const user = '同時接続テスト4です。明日の朝に始める行動を一つだけ、質問なしで答えてください。';
   const actionPass = (message: string) => evaluate([{name:'parallel-burst-4',turns:[turn(user,message,'parallel-burst-4-1')]}]).checks

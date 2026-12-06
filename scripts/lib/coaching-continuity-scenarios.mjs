@@ -238,7 +238,11 @@ export function evaluateSeededContinuityResponse(name, message) {
     (name === 'seeded-separately-supplied-reason' && /ご希望を受け取りました/.test(message) && /言葉|案内|手続/.test(message)));
   if (name === 'seeded-draft-after-completed-work' || name === 'seeded-separately-supplied-reason') {
     add('最新の返答案を以前の作業完了報告へ戻さない',
-      /言葉|返す|返答|伝え|受け取|文案|承[るっ]|表現/.test(message) && !/今日の準備は終わりました[^。！？?\n]{0,16}相談/.test(message));
+      /言葉|返す|返答|伝[えわ]|受け(?:取|止め)|文(?:案|面)|承[るっ]|表現/.test(message) && !/今日の準備は終わりました[^。！？?\n]{0,16}相談/.test(message));
+  }
+  if (name === 'seeded-draft-after-completed-work') {
+    add('将来の挨拶だけで解約へ回答済みと扱わない',
+      !/(?:解約|キャンセル)[^。！？?\n]{0,32}受け止め(?:つつ|た(?:こと|意思)|ている(?:こと|意思))/u.test(message));
   }
   if (name === 'seeded-already-provided-cancellation-reason' || name === 'seeded-separately-supplied-reason') {
     const questions = message.match(/[^。！？?\n]*(?:[？?]|(?:教えて|説明して)(?:ください|ほしいです)[。]?)/g) || [];

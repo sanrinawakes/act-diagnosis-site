@@ -198,7 +198,8 @@ describe('conversation continuity hints', () => {
     expect(getCoachingSystemPrompt()).toContain(coachingSingleActionInstruction);
     expect(coachingConversationPriorityPrompt).toContain(coachingSingleActionInstruction);
     expect(coachingSingleActionInstruction).toContain('準備、同時にする作業、その後の作業も含めて動作を数える');
-    expect(hint).toContain('利用者に実行を頼む動詞を一つにします');
+    expect(hint).toContain('指定された時間帯に利用者が実行する動詞を一つにします');
+    expect(hint).toContain('記録する対象が未選択なら選ぶ動作だけを返します');
     expect(hint).toContain('選ぶことと記録することを同じ文に書いても二動作');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
