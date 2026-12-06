@@ -173,6 +173,8 @@ describe('conversation continuity hints', () => {
 
     expect(hint).toContain('長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します');
     expect(hint).toContain('短縮なら内容と数を保ちます');
+    expect(hint).toContain('元の動詞、対象、方法、実行日はそのまま残し');
+    expect(hint).toContain('元の答えにない道具は足しません');
     expect(hint).not.toContain('資料を開いて確認する');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });

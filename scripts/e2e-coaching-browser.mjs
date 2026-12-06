@@ -515,9 +515,10 @@ async function testSynchronousDoubleSendGuard(page) {
   const users = requestPayload?.messages?.filter(message => message.role === 'user').map(message => message.content) || [];
   const latest = users.at(-1) || '';
   addCheck(
-    'PC: 短縮だけの依頼でも元の明日の行動指定を保持',
+    'PC: 短縮だけの依頼でも元の明日の行動と方法を保持',
     Boolean(requestPayload) && marksTomorrowAsPreparationDay(result.assistantContent) &&
-      !containsShorteningActionTimeMismatch(result.assistantContent, latest, users),
+      !containsShorteningActionTimeMismatch(result.assistantContent, latest, users) &&
+      !/紙|ノート|メモ帳|パソコン|PC|スマホ|ファイル|タイマー/u.test(result.assistantContent),
     JSON.stringify({ users, assistant: result.assistantContent })
   );
   const { count: userRows, error } = await admin
