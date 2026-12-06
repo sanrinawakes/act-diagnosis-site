@@ -2,6 +2,8 @@ import { stripJapaneseQuotationContent } from '../../src/lib/coaching-quotation-
 
 const selection = /(?:(?:選んで|決めて|絞って)(?:から|[、,]|(?:みて)?ください[。！!]\s*)?|(?:選び|決め|絞り)[、,])/gu;
 const nextInstruction = /(?:手を[つ付]け|取り(?:かか|掛か)っ|着手し|始め|実行し|書き出し|書い|記録し|メモ(?:に(?:書い|残し)|し))(?:て(?:みて)?ください|てみませんか)|(?:手を[つ付]け|取り(?:かか|掛か)り|着手し|始め|実行し|書き出し|書き|記録し|メモ(?:に(?:書き|残し)|し))ましょう/u;
+const asksUser = /[？?]|(?:ください|ましょう|みませんか|ですか|ますか|でしょうか)[。！!\s]*$/u;
+const competenceConcern = /能力(?:がない|が足りない|不足)|実力(?:不足|がない)|(?:仕事|自分)ができない|力(?:不足|が足りない)/u;
 
 /** Choosing work is already an action when the user asks for one step. */
 export function chainsActionAfterSelection(answer) {
@@ -12,10 +14,18 @@ export function chainsActionAfterSelection(answer) {
   });
 }
 
+/** A completion threshold is a concrete question without knowing the task. */
+export function asksForCompletionCriterion(answer) {
+  const namedCriterion = /完成(?:の条件|の基準|条件|基準)|終わりの基準|仕上がりの目安|合格点/u;
+  const asksWhenEnough = /(?:どこまで|どの程度|何ができていれば|何を満たせば)[^。！？\n]{0,42}(?:十分|完成|完了|合格|最低限|必要|区切り|仕上|基準|目安)/u;
+  return answer.split(/(?<=[。！？?\n])/u).some((sentence) =>
+    asksUser.test(sentence) && (namedCriterion.test(sentence) || asksWhenEnough.test(sentence))
+  ) && !/出社|オフィス|下書き|[1１]行|一行|パソコン|PC|ファイル|資料|タイマー/u.test(answer);
+}
+
 /** Checking a performance criterion requires an observable aspect of the work. */
 export function asksForConcretePerformanceCriterion(answer) {
   const bundledFactors = /(?:言動|行動|結果|状態|評価|判断|状況|反応)\s*(?:や|または|あるいは)\s*(?:言動|行動|結果|状態|評価|判断|状況|反応)/u;
-  const asksUser = /[？?]|(?:ください|ましょう|みませんか|ですか|ますか|でしょうか)[。！!\s]*$/u;
   const explicitCriterion = /(?:評価|判断)(?:の?(?:基準|目安|材料)|される(?:点|部分|ポイント))/u;
   const elicitsCriterion = /何|ど(?:の|んな|う|れ)|一つ|ひとつ|1つ|具体的に|整理して|確かめて/u;
   const observableFactor = /(?:何|どの点|どんな点|どんなところ)を(?:見て|もって)[^。！？\n]{0,38}(?:判断|評価|思われ|見られ|そう思う)|どの(?:点|部分|あたり)(?:を|で|から)[^。！？\n]{0,24}(?:判断|評価)/u;
@@ -27,4 +37,20 @@ export function asksForConcretePerformanceCriterion(answer) {
       observableFactor.test(sentence) ||
       workResult.test(sentence))
   );
+}
+
+/** Preserve the competence concern without implying a judgment already happened. */
+export function addressesProspectivePerformanceCriterion(answer) {
+  const assumedJudgment = new RegExp(
+    `(?:${competenceConcern.source})[^。！？\\n]{0,25}(?:判断され|思われ|評価され|見られ|言われ)(?:た|ました|てい(?:る|た)|てしまった)`,
+    'u'
+  );
+  return competenceConcern.test(answer) &&
+    asksForConcretePerformanceCriterion(answer) &&
+    !assumedJudgment.test(answer);
+}
+
+/** The mobile user has already decided what to do first. */
+export function reopensSettledWorkOrder(answer) {
+  return /(?:一番)?最初(?:に|の)[^。！？\n]{0,32}(?:作業|仕事|タスク)[^。！？\n]{0,20}(?:選(?:ぶ|んで)|決め|決定)|(?:作業|仕事|タスク|やること)[^。！？\n]{0,25}(?:順番|優先順位)[^。！？\n]{0,20}(?:決め|整理し|見直し|つけ)/u.test(answer);
 }

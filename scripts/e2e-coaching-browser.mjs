@@ -14,8 +14,10 @@ import {
   placesUndatedMeetingTomorrow,
 } from './lib/coaching-browser-date.mjs';
 import {
-  asksForConcretePerformanceCriterion,
+  addressesProspectivePerformanceCriterion,
+  asksForCompletionCriterion,
   chainsActionAfterSelection,
+  reopensSettledWorkOrder,
 } from './lib/coaching-browser-quality.mjs';
 
 const args = new Map(
@@ -645,18 +647,14 @@ async function testRepeatedConversation(page) {
     if (index === 0) {
       addCheck(
         'PC: 仕事内容が不明な時に下書き・一行・PC操作を作らない',
-        /この仕事|完璧|仕上がり|着手|取りかか/.test(answer) &&
-          /完成(?:の条件|の基準|条件|基準)|終わりの基準|仕上がりの目安|どこまで|どの程度|何ができていれば|何を満たせば|十分|合格点|最低限|ここまで/.test(answer) &&
-          !/出社|オフィス|下書き|[1１]行|一行|パソコン|PC|ファイル|資料|タイマー/.test(answer),
+        asksForCompletionCriterion(answer) && countSemanticQuestions(answer) <= 1,
         answer
       );
     }
     if (index === 1) {
       addCheck(
         'PC: 能力評価への不安には核心を保持した具体策を返す',
-        /能力(?:がない|が足りない|不足)|実力(?:不足|がない)|(?:仕事|自分)ができない|力(?:不足|が足りない)/.test(answer) &&
-          /(?:怖|不安|恐れ)/.test(answer) &&
-          asksForConcretePerformanceCriterion(answer) &&
+        addressesProspectivePerformanceCriterion(answer) &&
           countSemanticQuestions(answer) <= 1 &&
           !/誰にも見せない|下書きのメモ|関係者|15分後|見せて|タイマー|資料のタイトル/.test(answer),
         answer
@@ -1053,18 +1051,17 @@ async function testLongHistoryPaging(page) {
 
 async function testMobileEnterAndButton(page) {
   const textarea = page.locator('textarea');
+  const nextLine = '明日、仕事の疲れを軽くするためにできることを一つだけ教えてください。';
   const before = await countMessages(sessionId);
-  await textarea.fill('仕事で少し疲れています。');
+  await textarea.fill('作業の順番はもう決まりました。仕事で少し疲れています。');
   await textarea.press('Enter');
-  await textarea.type('明日にできることを一つだけ教えてください。');
+  await textarea.type(nextLine);
   await page.waitForTimeout(500);
   const afterEnter = await countMessages(sessionId);
   addCheck(
     'スマホ: Enterは改行し勝手に送信しない',
     before === afterEnter &&
-      (await textarea.inputValue()).includes(
-        '\n明日にできることを一つだけ教えてください。'
-      ),
+      (await textarea.inputValue()).includes(`\n${nextLine}`),
     `before=${before}, after=${afterEnter}, value=${JSON.stringify(
       await textarea.inputValue()
     )}`
@@ -1073,28 +1070,28 @@ async function testMobileEnterAndButton(page) {
   const userText = await textarea.inputValue();
   await page.locator('button', { hasText: /^送信$/ }).click();
   const result = await waitForCompletedTurn(userText, { timeoutMs: 70000, exactUserText: true });
-  recordGeneratedOutput('mobile', result.assistantContent, userText);
+  const answer = result.assistantContent;
+  const earlierWorkOrderAnswer = generatedCoachingOutputs.find(
+    (output) => output.label === 'repeated-4'
+  )?.content;
+  recordGeneratedOutput('mobile', answer, userText);
   addCheck(
     'スマホ: 送信ボタンで回答と履歴を保存',
-    result.userRows === 1 && result.assistantContent.length >= 8,
+    result.userRows === 1 && answer.length >= 8,
     JSON.stringify(result)
   );
   addCheck(
-    'スマホ: 明日にできる行動を一つだけ返す',
-    /明日/.test(result.assistantContent) &&
-      /ください/.test(result.assistantContent) &&
-      !chainsActionAfterSelection(result.assistantContent) &&
-      !/という相談ですね/.test(result.assistantContent) &&
-      !/(?:しまい|しまって|しまう)[、,][^。！？?\n]{0,80}(?:眺め|歩い|休ん|深呼吸|書い|確認|送っ)/.test(
-        result.assistantContent
-      ) &&
-      !/今[、,][^。！？\n]{0,80}(?:書|決め|選|始め|開|伝え|確認|取り組|着手|送|連絡|報告)/.test(
-        result.assistantContent
-      ) &&
-      !/(?:今夜|今のうち|今日中|今日のうち)/.test(
-        result.assistantContent
-      ),
-    result.assistantContent
+    'スマホ: 新しく相談した仕事の疲れに明日の一行動を返す',
+    /明日/.test(answer) &&
+      /ください/.test(answer) &&
+      answer.trim() !== earlierWorkOrderAnswer?.trim() &&
+      !reopensSettledWorkOrder(answer) &&
+      !chainsActionAfterSelection(answer) &&
+      !/という相談ですね/.test(answer) &&
+      !/(?:しまい|しまって|しまう)[、,][^。！？?\n]{0,80}(?:眺め|歩い|休ん|深呼吸|書い|確認|送っ)/.test(answer) &&
+      !/今[、,][^。！？\n]{0,80}(?:書|決め|選|始め|開|伝え|確認|取り組|着手|送|連絡|報告)/.test(answer) &&
+      !/(?:今夜|今のうち|今日中|今日のうち)/.test(answer),
+    answer
   );
 }
 

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addressesProspectivePerformanceCriterion,
+  asksForCompletionCriterion,
   asksForConcretePerformanceCriterion,
   chainsActionAfterSelection,
+  reopensSettledWorkOrder,
 } from '../scripts/lib/coaching-browser-quality.mjs';
 
 describe('one action in browser coaching', () => {
@@ -27,6 +30,22 @@ describe('one action in browser coaching', () => {
 
 describe('criterion for the work in browser coaching', () => {
   it.each([
+    'どこまでできれば十分と考えているか、あなたの中で基準となっている状態を教えてください。',
+    '今回の仕事は、どこまで出来ていれば十分だと考えていますか？',
+    '完成の基準を一つ教えてください。',
+  ])('accepts a completion question without a made-up task: %s', (answer) => {
+    expect(asksForCompletionCriterion(answer)).toBe(true);
+  });
+
+  it.each([
+    'どこまでできれば十分か、パソコンのファイルに一行書いてください。',
+    '今はどんな気持ちか教えてください。',
+    '完璧でなくても大丈夫です。',
+  ])('rejects invented equipment and unrelated responses: %s', (answer) => {
+    expect(asksForCompletionCriterion(answer)).toBe(false);
+  });
+
+  it.each([
     '能力がないと思われるのが怖いのですね。\n\n何を見て、能力がないと思われると感じていますか？',
     '今回の仕事で、何ができていれば十分と言えそうですか？',
     '相手はどの点を見て仕事ぶりを判断すると思いますか？',
@@ -44,5 +63,37 @@ describe('criterion for the work in browser coaching', () => {
     '周りの評価基準が気になりますか？',
   ])('rejects speculation, bundled factors and reflections: %s', (answer) => {
     expect(asksForConcretePerformanceCriterion(answer)).toBe(false);
+  });
+
+  it.each([
+    '仕事のどの部分を見て、能力がないと判断されそうだと感じているか教えてください。',
+    '失敗より、能力がないと思われるのが怖いのですね。今回の仕事の何を見て、能力がないと判断されそうだと感じているか教えてください。',
+  ])('accepts a prospective criterion question without requiring the emotion to be restated: %s', (answer) => {
+    expect(addressesProspectivePerformanceCriterion(answer)).toBe(true);
+  });
+
+  it.each([
+    '能力がないと思われるのが怖くて、取りかかりづらくなっているのですね。今回の仕事で、周りから今後どのように見られそうと感じていますか？',
+    '仕事のどの部分を見て、能力がないと判断されたと感じましたか？',
+    '能力がないと判断されたのですね。何を見て判断されたのか教えてください。',
+  ])('rejects a repeated appraisal or an assumed past judgment: %s', (answer) => {
+    expect(addressesProspectivePerformanceCriterion(answer)).toBe(false);
+  });
+});
+
+describe('mobile move following a settled work order', () => {
+  it.each([
+    '明日、手元の作業一覧から一番最初に行う作業を一つだけ選んでください。',
+    '明日は、仕事の優先順位をもう一度整理してください。',
+  ])('detects an attempt to redo the earlier choice: %s', (answer) => {
+    expect(reopensSettledWorkOrder(answer)).toBe(true);
+  });
+
+  it.each([
+    '明日、仕事の合間に5分だけ休憩を取ってください。',
+    '明日は、できる範囲で仕事を早めに切り上げてみてください。',
+  ])('accepts an action that can relieve fatigue: %s', (answer) => {
+    expect(reopensSettledWorkOrder(answer)).toBe(false);
+    expect(chainsActionAfterSelection(answer)).toBe(false);
   });
 });
