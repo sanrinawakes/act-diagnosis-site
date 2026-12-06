@@ -172,6 +172,7 @@ describe('conversation continuity hints', () => {
 
     expect(hint).toContain('受け取った内容を一文で返し、行動を勧めない');
     expect(hint).toContain('既に求められた内容と数を保って');
+    expect(hint).not.toContain('資料を開いて確認する');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
 
@@ -182,8 +183,8 @@ describe('conversation continuity hints', () => {
 
     expect(getCoachingSystemPrompt()).toContain(coachingSingleActionInstruction);
     expect(coachingConversationPriorityPrompt).toContain(coachingSingleActionInstruction);
-    expect(hint).toContain(coachingSingleActionInstruction);
-    expect(hint).toContain('準備、同時にする作業、その後の作業も含めて動作を数える');
+    expect(coachingSingleActionInstruction).toContain('準備、同時にする作業、その後の作業も含めて動作を数える');
+    expect(hint).toContain('準備とその後まで動作を数え');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
   });
 
