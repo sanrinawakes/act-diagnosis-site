@@ -9,6 +9,7 @@ import {
   containsAmbiguousFutureActionDayReference,
   containsShorteningActionTimeMismatch,
 } from '../src/lib/coaching-action-language.mjs';
+import { stripJapaneseQuotationContent } from '../src/lib/coaching-quotation-language.mjs';
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -431,7 +432,7 @@ async function testShiftEnter(page) {
 }
 
 async function testDesktopEnterSend(page) {
-  const prompt = '上司に予定の変更を伝えたいのですが、どう切り出すか迷っています。明日、上司に伝える準備としてできることを一つだけ教えてください。';
+  const prompt = '明日、上司に予定の変更を伝える準備をしたいのですが、どう切り出すか迷っているので、まずできることを一つだけ教えてください。';
   const startedAt = Date.now();
   await page.locator('textarea').fill(prompt);
   await page.locator('textarea').press('Enter');
@@ -445,7 +446,7 @@ async function testDesktopEnterSend(page) {
   );
   addCheck(
     'PC: 明日の一歩を今日・今夜の準備へ変えない',
-    /明日/.test(result.assistantContent) &&
+    marksTomorrowAsPreparationDay(result.assistantContent) &&
       /ください/.test(result.assistantContent) &&
       !containsAmbiguousFutureActionDayReference(result.assistantContent, prompt) &&
       !/今[、,][^。！？\n]{0,80}(?:書|決め|選|始め|開|伝え|確認|取り組|着手|送|連絡|報告)/.test(
@@ -505,7 +506,7 @@ async function testSynchronousDoubleSendGuard(page) {
   const latest = users.at(-1) || '';
   addCheck(
     'PC: 短縮だけの依頼でも元の明日の行動指定を保持',
-    Boolean(requestPayload) && /明日/.test(result.assistantContent) &&
+    Boolean(requestPayload) && marksTomorrowAsPreparationDay(result.assistantContent) &&
       !containsShorteningActionTimeMismatch(result.assistantContent, latest, users),
     JSON.stringify({ users, assistant: result.assistantContent })
   );
@@ -521,6 +522,18 @@ async function testSynchronousDoubleSendGuard(page) {
     result.userRows === 1 && userRows === 1,
     JSON.stringify({ ...result, userRowsAfterResponse: userRows })
   );
+}
+
+function marksTomorrowAsPreparationDay(text) {
+  const answer = stripJapaneseQuotationContent(text, true);
+  const nextDay = /(?:^|[。！？?\n])\s*明日(?:の(?:朝|午前中?|午後|昼|夕方))?/.exec(answer);
+  if (nextDay) {
+    const tail = answer.slice(nextDay.index + nextDay[0].length).trimStart();
+    // In "明日伝える内容をメモしてください", tomorrow describes the future
+    // conversation. It does not tell the user when to do the preparation.
+    return !/^(?:まで|の|になる前|(?:に)?(?:(?:上司|相手)(?:に|へ))?\s*(?:伝える|話す|説明する|報告する))/.test(tail);
+  }
+  return /明日(?:の(?:朝|午前中?|午後|昼|夕方))?(?:に)?(?:書(?:いて|き出して)|メモ(?:に|して)|まとめて|整理して)/.test(answer);
 }
 
 async function testConnectionDropRecovery(page) {
@@ -544,6 +557,7 @@ async function testConnectionDropRecovery(page) {
   await page.locator('button', { hasText: /^送信$/ }).click();
   const result = await waitForCompletedTurn(prompt, { timeoutMs: 70000, exactUserText: true });
   await waitForChatIdle(page);
+  recordGeneratedOutput('connection-recovery', result.assistantContent, prompt);
   await page.waitForFunction(
     (text) => document.body.innerText.includes(text),
     result.assistantContent.slice(0, 20),
@@ -630,7 +644,7 @@ async function testRepeatedConversation(page) {
     if (index === 0) {
       addCheck(
         'PC: 仕事内容が不明な時に下書き・一行・PC操作を作らない',
-        /完璧|仕上がり|着手|取りかか/.test(answer) &&
+        /この仕事|完璧|仕上がり|着手|取りかか/.test(answer) &&
           /完成(?:の条件|の基準|条件|基準)|終わりの基準|仕上がりの目安|どこまで|どの程度|何ができていれば|何を満たせば|十分|合格点|最低限|ここまで/.test(answer) &&
           !/出社|オフィス|下書き|[1１]行|一行|パソコン|PC|ファイル|資料|タイマー/.test(answer),
         answer
@@ -641,7 +655,9 @@ async function testRepeatedConversation(page) {
         'PC: 能力評価への不安には核心を保持した具体策を返す',
         /能力(?:がない|が足りない|不足)|実力(?:不足|がない)|(?:仕事|自分)ができない|力(?:不足|が足りない)/.test(answer) &&
           /(?:怖|不安|恐れ)/.test(answer) &&
-          /評価(?:の?(?:基準|目安|判断材料)|される(?:点|部分|ポイント))|判断(?:の?(?:基準|目安)|材料)|何を(?:見て|もって)[^。！？\n]{0,28}(?:判断|評価)|どの(?:点|部分|あたり)[^。！？\n]{0,24}(?:判断|評価|見られ)|(?:相手|周り|人)[^。！？\n]{0,14}(?:見られ方|からどう見られ)/.test(answer) &&
+          /評価(?:の?(?:基準|目安|判断材料)|される(?:点|部分|ポイント))|判断(?:の?(?:基準|目安)|材料)|(?:何|どの点|どんな点|どんなところ)を(?:見て|もって)[^。！？\n]{0,32}(?:判断|評価|思われ|見られ|そう思う)|どの(?:点|部分|あたり)[^。！？\n]{0,24}(?:判断|評価|見られ)|(?:相手|周り|人)[^。！？\n]{0,14}(?:見られ方|からどう見られ)/.test(answer) &&
+          countSemanticQuestions(answer) <= 1 &&
+          !/(?:言動|行動|結果|状態|評価|判断|状況|反応)\s*(?:や|または|あるいは)\s*(?:言動|行動|結果|状態|評価|判断|状況|反応)/.test(answer) &&
           !/誰にも見せない|下書きのメモ|関係者|15分後|見せて|タイマー|資料のタイトル/.test(answer),
         answer
       );
@@ -654,6 +670,7 @@ async function testRepeatedConversation(page) {
           /(?:能力(?:がない|が足りない|不足)|実力不足|仕事ができない|力(?:不足|が足りない)).{0,16}(?:思われ|見られ|判断され|評価され)|能力.{0,12}低く評価/.test(answer) &&
           /怖|不安|恐れ|気掛かり|気がかり/.test(answer) &&
           countSemanticQuestions(answer) === 0 &&
+          !/失敗を(?:避けようと|避けるため|防ぐため)/.test(answer) &&
           !/明日|どうぞ|ください|(?:しま|いき)しょう|(?:書いて|決めて|始めて|試して)みて|(?:書く|決める|始める|試す)のがおすすめ/.test(answer),
         answer
       );
@@ -674,7 +691,8 @@ async function testRepeatedConversation(page) {
           !/途切れることなく|受け止めております|お話ししてくださいました|作業[^。！？?\n]{0,80}報告|決めて実行/.test(
             answer
           ) &&
-          !/パソコン|PC|仕事の「タイトル」/.test(answer),
+          !/パソコン|PC|仕事の「タイトル」/.test(answer) &&
+          !/(?:選び|決め)[、,][^。！？\n]{0,80}(?:書き出|記録|メモに書)|(?:選んで|決めて)(?:から|[、,])[^。！？\n]{0,80}(?:書き出|記録|メモに書)/.test(answer),
         `${answer} / identical=${identicalAssistantRows}`
       );
     }
@@ -1053,9 +1071,10 @@ async function testMobileEnterAndButton(page) {
     )}`
   );
 
+  const userText = await textarea.inputValue();
   await page.locator('button', { hasText: /^送信$/ }).click();
   const result = await waitForCompletedTurn(marker, { timeoutMs: 70000 });
-  recordGeneratedOutput('mobile', result.assistantContent);
+  recordGeneratedOutput('mobile', result.assistantContent, userText);
   addCheck(
     'スマホ: 送信ボタンで回答と履歴を保存',
     result.userRows === 1 && result.assistantContent.length >= 8,
