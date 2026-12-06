@@ -110,6 +110,39 @@ describe('standard action evaluation checks more than length and one move', () =
   });
 });
 
+describe('standard evaluator checks the scope of questions and document actions', () => {
+  it('rejects the two distinct topics joined into one opening question', () => {
+    const name = 'long-continuity-three-turn-reference';
+    const label = `${name}-1`;
+    const user = '新しい企画の説明資料を作っています。';
+    const passes = (text: string) => evaluate([{name, turns: [turn(user, text, label)]}]).checks
+      .find((check: {name: string}) => check.name.endsWith('初回の質問を二択にしない'))?.passed;
+    expect(passes('どのような企画内容なのか、または現在どの部分を作成されているかについて、一つ教えていただけますか。')).toBe(false);
+    expect(passes('その説明資料で、まず伝えたいことは何ですか？')).toBe(true);
+  });
+
+  it('rejects a screen that assumes the format of the reading material', () => {
+    const name = 'parallel-burst-4';
+    const user = '資料の読み始めが遅れがちです。明日の朝に始める行動を一つだけ、質問なしで答えてください。';
+    const passes = (text: string) => evaluate([{name, turns: [turn(user, text, `${name}-1`)]}]).checks
+      .find((check: {name: string}) => check.name.endsWith('形式が不明な資料に画面や機器を前提にしない'))?.passed;
+    expect(passes('明日の朝、読む資料の1ページ目を画面に表示してください。')).toBe(false);
+    expect(passes('明日の朝、読む資料の1ページ目を開いてください。')).toBe(true);
+  });
+
+  it.each([
+    ['rejected-suggestion-and-direct-answer', 3, 'その伝え方はもう毎月やっています。同じ提案や同じ質問はしないでください。', '事実整理を相談の前提にせず法的手続きを早決めしない', '支払い実績と負担額の記録を揃えて、自治体の無料法律相談窓口で今後の対応について確認してください。', '自治体の法律相談窓口で、家賃の分担について取れる対応を相談してください。'],
+    ['rejected-suggestion-and-direct-answer', 4, '今までと違う対応を具体的に答えてください。', '事実整理を相談の前提にせず法的手続きを早決めしない', '家庭裁判所の家事手続案内を利用し、夫に家賃76000円の全額負担を求めるための家事調停の手続き方法を確認してください。', 'これまでに自分が負担した家賃の金額を記録してください。'],
+    ['topic-switch-fact-insight-action', 4, '明日からどう対応すればいいですか？', '未確認の家族の人数や別の準備を前提にしない', '明日の朝は、家族一人ひとりの名前を呼んで、特定の準備を一つだけ直接頼んでみてください。', '明日の朝、家族に今頼みたい準備を一つ伝えてください。'],
+    ['long-continuity-three-turn-reference', 6, '二枚目には利用手順を書く予定です。', 'まだ示されていない三枚目を前提にしない', 'その次の三枚目には、どのような内容を載せる予定ですか？', '二枚目の利用手順で一番伝えたいことは何ですか？'],
+  ] as const)('checks the observed %s turn %d against a grounded reply', (name, index, user, checkName, bad, good) => {
+    const passes = (text: string) => evaluate([{name, turns: [turn(user, text, `${name}-${index}`)]}]).checks
+      .find((check: {name: string}) => check.name.endsWith(checkName))?.passed;
+    expect(passes(bad)).toBe(false);
+    expect(passes(good)).toBe(true);
+  });
+});
+
 describe('standard evaluator keeps persistent impact grounded in earlier user reports', () => {
   const user = '友人に断りたい予定があるのに、返事を先延ばしにしています。';
   const candidate = '断りたい予定があるのに返事を先延ばしにしていると、ずっと頭のどこかで気になって過ごしづらいですよね。\n\n断った後の友人との関係が気になって、返事を送るのが難しくなっていますか？';

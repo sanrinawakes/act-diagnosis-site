@@ -439,10 +439,10 @@ describe('createJsonLineStream', () => {
     ]);
   });
 
-  it('再生成が4秒を超えた時は案内だけを確定し、安全な応答が遅れても追加で届けたり課金したりしない', async () => {
+  it('再生成が5秒を超えた時は案内だけを確定し、安全な応答が遅れても追加で届けたり課金したりしない', async () => {
     vi.useFakeTimers();
     state.mode = 'unsafe-then-safe';
-    state.nativeResponseDelayMs = 5000;
+    state.nativeResponseDelayMs = 6000;
 
     try {
       let streamFinished = false;
@@ -457,7 +457,7 @@ describe('createJsonLineStream', () => {
       expect(state.nativeRequests.map((request) => request.method)).toEqual([
         'sendMessageStream', 'sendMessage',
       ]);
-      await vi.advanceTimersByTimeAsync(3999);
+      await vi.advanceTimersByTimeAsync(4999);
       expect(streamFinished).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
       expect(streamFinished).toBe(true);

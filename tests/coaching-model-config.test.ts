@@ -110,6 +110,19 @@ describe('coaching model configuration', () => {
     }));
   });
 
+  it('uses the coaching scope and the small recovery instruction for a safety retry', () => {
+    getCoachingGeminiModel('通常の診断文脈', 'gemini-3.5-flash', false, 8, '安全な行動を一つ示す。', {
+      useConfiguredThinkingLevel: true,
+      safetyRecovery: true,
+    });
+
+    const config = getGenerativeModel.mock.lastCall?.[0];
+    expect(config.systemInstruction).toContain('本人の相談専用です');
+    expect(config.systemInstruction).toContain('安全な行動を一つ示す。');
+    expect(config.systemInstruction).not.toContain('通常の診断文脈');
+    expect(config.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+  });
+
   it('keeps contextual reasoning for an explicit one-action reply with long history', () => {
     process.env.COACHING_TEXT_THINKING_LEVEL = 'low';
     const userText = '明日まず何をすればいいか、一つだけ短く教えてください。';
@@ -122,6 +135,36 @@ describe('coaching model configuration', () => {
         temperature: 0.5,
         thinkingConfig: { thinkingLevel: 'medium' },
       }),
+    }));
+  });
+
+  it.each([
+    ['仕事のことでちょっと落ち込んでいます。', 'low'],
+    ['会議で提案を最後まで聞かず却下されて、腹が立ちました。準備時間を軽く扱われたことが嫌です。', 'medium'],
+    ['明日の朝にできることを一つだけ教えてください。', 'medium'],
+    ['断る最初の一言はどうすればいいですか？', 'medium'],
+  ] as const)('uses the right reasoning for the opening %s', (userText, level) => {
+    process.env.COACHING_TEXT_THINKING_LEVEL = 'low';
+    const turn = prepareCoachingTurn(buildGeminiParts(userText, []), []);
+    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, 0, turn.turnInstruction, { useConfiguredThinkingLevel: turn.isBriefOpening });
+
+    expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      generationConfig: expect.objectContaining({
+        temperature: 0.5,
+        thinkingConfig: { thinkingLevel: level },
+      }),
+    }));
+  });
+
+  it.each([
+    ['gemini-3.5-flash', 'medium'],
+    ['gemini-3.6-flash', 'low'],
+  ] as const)('preserves explicit sampling and thinking for a brief opening on %s / %s', (model, level) => {
+    process.env.COACHING_TEXT_THINKING_LEVEL = level;
+    getCoachingGeminiModel('Fixture prompt', model, false, 0, '', { useConfiguredThinkingLevel: true });
+
+    expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      generationConfig: expect.objectContaining({ temperature: 0.7, thinkingConfig: { thinkingLevel: level } }),
     }));
   });
 

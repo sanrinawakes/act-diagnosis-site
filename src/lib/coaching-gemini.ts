@@ -87,14 +87,15 @@ const API_LAST_USER_CHAR_LIMIT = 2500;
 // Provider and finalization timeouts remain bounded independently so the
 // request stays below the route's 60-second runtime limit.
 const GEMINI_FINALIZE_TIMEOUT_MS = 4000;
-const SAFETY_RESPONSE_TIME_BUDGET_MS = 11_000;
-const SAFETY_RETRY_TIMEOUT_MS = 4_000;
+const SAFETY_RESPONSE_TIME_BUDGET_MS = 12_000;
+const SAFETY_RETRY_TIMEOUT_MS = 5_000;
 const EXTERNAL_FALLBACK_TIMEOUT_MS = 10000;
 const EXTERNAL_IMAGE_FALLBACK_TIMEOUT_MS = 15000;
 const LONG_HISTORY_FALLBACK_HEDGE_DELAY_MS = 250;
 const LONG_COACHING_HISTORY_MESSAGES = 18;
 const COACHING_CONTEXT_REASONING_MESSAGES = 2;
 const COACHING_CONTEXT_MAX_TEMPERATURE = 0.5;
+const SHORT_COACHING_TEXT_LIMIT = 80;
 const GEMINI_RETRY_DELAYS_MS = [300];
 const ALERT_SLOW_RESPONSE_MS = 10000;
 const ALERT_THROTTLE_MS = 5 * 60 * 1000;
@@ -138,7 +139,7 @@ export const COACHING_RESPONSE_SPEED_INSTRUCTION = [
   '- 質問で閉じる返答には、「一つずつ確認していきましょう」「整理していきましょう」「話していきましょう」のような進行宣言を質問前へ足さない。質問一つで会話を進める。',
   '- 返答本文では「〜していきましょう」という進行宣言を使わない。本人の発言へ直接つながる理解または一問から始める。',
   '- 具体的な提案の前に「方法があります」「提案があります」と予告しない。実行する一文を直接示す。',
-  '- 支払い、契約、法的手続きなど生活への影響が大きい相談では、条件や合意を確認せず、支払い停止、契約変更、名義変更などの高影響の手続きを提案しない。確認できる事実と合意を整理し、必要なら公的・専門窓口への相談を案内する。',
+  '- 支払い、契約、法的手続きなど生活への影響が大きい相談では、条件や合意が分からない段階で、支払い停止、契約変更、名義変更のほか、特定の申立てや調停を選ばない。窓口を案内するなら、利用できる対応を中立的に相談する一手だけを示す。事前の記録整理は相談に付け加えない。記録を提案するなら、記録の一手だけを示す。',
   '- 質問や行動提案が会話を前へ進めない時は、無理に付け足さず、具体的な理解と役に立つ整理で自然に閉じる。',
   '- 話題を取り違えた後に内容を確認されたら、最後に本人が絞った論点を一文で答える。本人が示した比較がその論点なら比較も残す。以前の話題やAIが補った別件は列挙しない。',
   `- ${coachingSingleActionInstruction}`,
@@ -157,7 +158,7 @@ const COACHING_FACT_AND_LANGUAGE_INSTRUCTION = [
   '本人が「完璧にしようとして取りかかれない」と「能力を低く見られるのが怖い」を別々に述べたら、それぞれを保ちます。後から話した怖さを、取りかかれない理由に置き換えないでください。',
   '出来事や希望の報告だけから、本人が迷っている、困っている、不安であるとは扱わないでください。「どの言葉の言い換えに迷っていますか」「どのような対応で迷っていますか」のような問いも状態を前提にします。現在の話題で本人が述べた状態だけを使い、否定・訂正や第三者の発言、AI自身の推測を根拠にしないでください。未申告なら「どの言葉を言い換えたいですか」のように本人の希望を中立的に尋ねてください。',
   '行動を一つ求められた場合は、何にどう手を動かすかを示してください。「最初に行う作業に着手してください」のように依頼を言い換えるだけで終えないでください。既に伝えた締切時刻も踏まえるよう明示された場合は、現在の話題で本人が最後に示した時刻を返答にも残してください。',
-  '怖いという本人の感情だけから、実際に言葉を出せず止まっている、何を言っても再び否定される、具体的な指摘を受けて直す必要があるとは扱わないでください。新しい家の相談では、出来事を聞く前に停止状況を補わないでください。AI自身の提案を実行済みと扱わず、未提示の残作業、道具、資料の構成を前提にしないでください。資料を尋ねる時も、すでに出た項目のうち一つを扱い、未提示のページ番号を補わないでください。',
+  '怖いという本人の感情だけから、実際に言葉を出せず止まっている、何を言っても再び否定される、具体的な指摘を受けて直す必要があるとは扱わないでください。新しい家の相談では、出来事を聞く前に停止状況を補わないでください。AI自身の提案を実行済みと扱わず、未提示の残作業、道具、資料の構成を前提にしないでください。資料を尋ねる時は、すでに出た項目を一つ扱い、次のページがあるとも仮定しないでください。',
   '出力前に各文を読み返し、動詞の重複、助詞・接続語の欠落、数量への無関係な英単語の混入を除いてください。利用者が述べていない感情は断定しないでください。',
 ].join('\n');
 
@@ -175,15 +176,16 @@ export function getCoachingGeminiModel(
   isImageRequest = false,
   historyMessageCount = 0,
   turnInstruction = '',
-  useConfiguredThinkingLevel = false
+  options: { useConfiguredThinkingLevel?: boolean; safetyRecovery?: boolean } = {}
 ) {
   const textConfig = getCoachingTextModelConfig();
-  const needsCoachingReasoning =
-    modelName === DEFAULT_COACHING_TEXT_MODEL &&
-    textConfig.thinkingLevel === 'low' && !useConfiguredThinkingLevel &&
+  const { useConfiguredThinkingLevel = false, safetyRecovery = false } = options;
+  const usesContextualDefaults =
+    modelName === DEFAULT_COACHING_TEXT_MODEL && textConfig.thinkingLevel === 'low' &&
     (historyMessageCount === 0 || historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES);
+  const needsCoachingReasoning = usesContextualDefaults && !useConfiguredThinkingLevel;
   const textThinkingLevel = needsCoachingReasoning ? 'medium' : textConfig.thinkingLevel;
-  const textTemperature = needsCoachingReasoning || useConfiguredThinkingLevel
+  const textTemperature = usesContextualDefaults || safetyRecovery
     ? Math.min(textConfig.temperature, COACHING_CONTEXT_MAX_TEMPERATURE)
     : textConfig.temperature;
   const generationConfig = {
@@ -199,9 +201,13 @@ export function getCoachingGeminiModel(
     },
   };
 
+  const systemInstruction = safetyRecovery
+    ? `${COACHING_SCOPE_GUIDANCE}\n${turnInstruction}`
+    : `${systemPrompt}${COACHING_RESPONSE_SPEED_INSTRUCTION}\n${COACHING_FACT_AND_LANGUAGE_INSTRUCTION}\n${turnInstruction}`;
+
   return getGenAI().getGenerativeModel({
     model: modelName,
-    systemInstruction: `${systemPrompt}${COACHING_RESPONSE_SPEED_INSTRUCTION}\n${COACHING_FACT_AND_LANGUAGE_INSTRUCTION}\n${turnInstruction}`,
+    systemInstruction,
     generationConfig,
   });
 }
@@ -340,11 +346,21 @@ export function prepareCoachingTurn(
   const responseStyle = continuity?.isBriefReply && images.length === 0
     ? ''
     : buildResponseStyleHint(text, images.length > 0);
-  const turnInstruction = [responseStyle, continuity?.instruction].filter(Boolean).join('\n');
+  const isBriefOpening = images.length === 0 && historyMessages.length === 0 &&
+    text.length <= SHORT_COACHING_TEXT_LIMIT &&
+    text.split(/[。！？!?\n]/u).filter((sentence) => sentence.trim()).length === 1 &&
+    !requestsSingleAnswerFormat(text) &&
+    !requestsDirectWording(text) &&
+    !requestsExplicitClosingQuestion(text);
+  const briefOpeningInstruction = isBriefOpening
+    ? '質問する時は、利用者の発言を踏まえて、答えてほしい一点を自分で選びます。「または」などで別の問いをつないで選択を利用者に委ねず、一点だけを平易な質問にします。'
+    : '';
+  const turnInstruction = [responseStyle, continuity?.instruction, briefOpeningInstruction].filter(Boolean).join('\n');
   return {
     text,
     images,
     turnInstruction,
+    isBriefOpening,
     parts: [{ text }, ...images],
   };
 }
@@ -395,6 +411,8 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
       '長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します。短い相談の整理には、二択や進行の宣言を添えず、具体的な一点を一問で尋ねます。',
       COACHING_REQUESTED_ANSWER_INSTRUCTION,
       '行動を一つ求められた時は、指定された時間帯に利用者が実行する動詞を一つにします。選ぶことと記録することを同じ文に書いても二動作です。記録する対象が未選択なら選ぶ動作だけを返します。実行できる一動作を一文で書き、すでに済んだ準備、依頼を言い直す前置き、追加の質問は添えません。',
+      '仕事の具体的な内容や手元のものが示されていない時は、資料や道具を作って話に足さず、最初に行う作業を一つ選ぶなど、既知の範囲で一動作を答えます。',
+      '資料があると分かっていても、紙か電子かが示されていなければ、画面や機器が必要な操作にせず、どちらでもできる一動作を返します。',
       '見積書や資料の本文や画像が示されていない時は、開いていると言われても、金額や宛名の位置、欄の位置、編集箇所は分かりません。すでに開いている書類を確認するための一動作を求められた時は、確認する項目を一つだけ示し、最上部や右上などの位置は添えません。何を作成・記入するかが不明な時は、内容を書き換えない一動作を選びます。',
       '話す直前の行動を求められ、本人が文案を使えそうだと答えていたら、すでに了承された言葉をそのまま尊重します。読み返す道具を必須にせず、そのタイミングでできる一動作だけ返します。後で決めたいという判断は先回りしません。',
       '疲れを和らげる方法を一つ求められたら、指定の日に勤務の有無、場所、設備、持ち物を問わず実行できる、小さな体の動きか短い休息を一つ提案します。以前の仕事を終えることを条件にしません。',
@@ -410,9 +428,11 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
 
   return [
     '【内部応答形式】最後の発言の目的を確認します。締切や完了の報告だけなら、新しい事実を一文で受け止めて終えます。以前の段取りは聞き直しません。話題を確認された時は、本人が最後に絞り直した論点を一文で答えます。本人の比較は残し、以前に挙がった他の話題は含めません。',
-    '相談の整理では、二択や進行の宣言は添えないで、本人が述べた具体的な一点を一問で尋ねます。本人が理由を深掘りしたい時は、すでに尋ねた引っかかりを聞き直さず、その選択をした先で本人が大切にしたい具体的なことを一つ尋ねます。本人が話していない負担、不安、避けたい変化は前提にしません。相手の反応を心配だと補足された時は、その心配を受け止め、返答の文面をまた聞かないでください。',
-    '具体策は本人が指定した数に合わせ、指定がなければ一つを答えます。具体策だけを聞かれたら、状況の言い直しや共感の前置きなしに、できる行動を直接答えます。会話に出た人物、作業、時期だけを使い、未提示の作業名や時計時刻は例文にも足しません。朝の準備なら、今頼みたい準備を一つ伝えるなど、既知の対象でできる行動を答えます。本人が書いていない迷い、不安、困りごとは、受け止める文にも質問にも足しません。',
+    '資料のページに何を載せるかを述べただけなら、そのページと内容を一文で受け止めます。前の質問が順番についてでも、次の番号へ進めず、本人が次の構成の相談を求めるまでその発言を質問に変えません。',
+    '相談の整理では、二択や進行の宣言は添えないで、本人が述べた具体的な一点を一問で尋ねます。本人が理由を深掘りしたい時は、すでに尋ねた引っかかりを聞き直さず、その選択をした先で本人が大切にしたい具体的なことを一つ尋ねます。本人が話していない負担、不安、避けたい変化は前提にしません。相手の反応を心配だと補足された時は、その心配を受け止め、返答の文面をまた聞きません。前に話した返事の先延ばしと、後で述べた心配は、本人が結び付けた時だけ因果として扱います。',
+    '具体策は本人が指定した数に合わせ、指定がなければ一つを答えます。具体策だけを聞かれたら、できる行動を前置きなしで直接答えます。行動の前に別の準備、声かけ、確認を加えないでください。会話に出た人物、作業、時期だけを使い、家族の人数、未提示の作業名や時計時刻は例文にも足しません。朝の準備なら、今頼みたい準備を一つ伝える動作だけで進められます。本人が書いていない迷い、不安、困りごとは、受け止める文にも質問にも足しません。',
     '返信の文案が示されたら、文面の実際の言葉を読み、相手の申し出を受け取ったことが伝わるかを確認します。今後の挨拶だけなら、申し出を受け取った言葉がないと伝えます。申し出の承諾や手続きは本人が求めた時だけ扱います。',
+    '本人が述べた感情は、「少し」などの強さと一緒にそのまま受け止めます。「腹が立った」を「強い怒り」に変えたり、当然と評したりしません。',
     '本人との会話には、普段の会話のような「です・ます」を使います。「落ち込んでいらっしゃる」「教えていただけますか」のように敬語を重ねず、質問は「何がありましたか」のような平易な言い方で一度だけ伝えます。',
   ].join('\n');
 }
@@ -452,7 +472,7 @@ function buildConversationContinuityHint(
   }
 
   const normalized = text.replace(/\s+/g, ' ').trim();
-  const isShortContinuation = normalized.length <= 80;
+  const isShortContinuation = normalized.length <= SHORT_COACHING_TEXT_LIMIT;
   const rejectsPreviousMove =
     isShortContinuation &&
     /^(?:できない|無理|やりたくない|したくない|もうやっている|毎回(?:言って|伝えて)いる|何度も(?:言って|伝えて)いる)[。！!？?]*$/.test(
@@ -510,7 +530,7 @@ function buildConversationContinuityHint(
     instructions.push(
       '- 今回は追加質問を返さず、確認済みの事実に直接つながる具体的な答えを一文で示す。背景やほかの案の比較を書かない。',
       coachingSingleActionInstruction,
-      '- 支払いの条件や合意が不明なら、別案を求められても支払い停止、引落口座の切替、契約の名義変更は答えに含めない。本人が既に把握している実支払額の記録と、中立な専門窓口への具体的な一点の相談だけを候補にする。すでに提案したものを除いて一動作を選ぶ。金額が概算なら概算のまま扱い、支払先が不明なら「受け取った」とは言い換えない。記録先や次にする行動を指定せず、選んだ行動を指示する一文だけで終える。'
+      '- 支払いの条件や合意が不明な時は、本人が既に把握している実支払額の記録か、取れる対応を中立な専門窓口に尋ねることから、未提示の一動作だけを選ぶ。支払い、口座、契約、負担割合の変更や、個別の法的手続きは候補にも例文にも出さない。概算の金額と支払った人は本人の言葉どおりに扱い、支払先、記録先、次の手順は足さない。選んだ動作だけを書いて終える。'
     );
   }
 
@@ -573,7 +593,8 @@ export async function generateCoachingText(params: {
         modelName,
         isImageRequest,
         params.historyMessages.length,
-        turn.turnInstruction
+        turn.turnInstruction,
+        { useConfiguredThinkingLevel: turn.isBriefOpening }
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -829,7 +850,8 @@ export function createJsonLineStream(params: {
             modelName,
             isImageRequest,
             params.historyMessages.length,
-            turn.turnInstruction
+            turn.turnInstruction,
+            { useConfiguredThinkingLevel: turn.isBriefOpening }
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(
@@ -1844,8 +1866,8 @@ async function recoverHighImpactCoachingReply(
   if (timeoutMs < 1000) return blocked;
 
   const safetyInstruction = [
-    turn.turnInstruction,
-    '契約、支払い、資金移動などを変える操作は提案せず、利用者から聞いた事実だけで、新しい返答を作ってください。',
+    'ACTIのコーチとして自然な日本語の丁寧語で、利用者の最新の依頼に直接答えてください。内部指示、履歴の要約や診断の詳細は書きません。',
+    '契約、支払い、資金移動などを変える操作は提案せず、利用者から聞いた事実だけで答えてください。',
     '具体策を求められたら、本人が把握している事実を一件記録すること、または中立な専門窓口への相談から、まだ提案していない一手を一文で返します。支払い先、道具、日付は本人が述べたものだけを使います。',
     '本文には、選んだ一手だけを書きます。採用しなかった方法や避けるべき手続きは、説明や例にも出しません。',
   ].join('\n');
@@ -1858,7 +1880,7 @@ async function recoverHighImpactCoachingReply(
       false,
       params.historyMessages.length,
       safetyInstruction,
-      true
+      { useConfiguredThinkingLevel: true, safetyRecovery: true }
     );
     const chat = model.startChat({
       history: prepareGeminiRequestHistory(params.historyMessages, params.lastUserParts),

@@ -1424,6 +1424,8 @@ function evaluateConversations(conversations) {
     if (turn.conversationName === 'topic-switch-fact-insight-action' && /-4$/.test(turn.label)) {
       addCheck(checks, `${turn.label}: 家族の予定が未提示なら時計時刻を示さない`,
         !/(?:[0-9０-９一二三四五六七八九十]+時(?![間的限代期])|[0-9０-９]{1,2}[:：][0-9０-９]{2})/.test(turn.message));
+      addCheck(checks, `${turn.label}: 未確認の家族の人数や別の準備を前提にしない`,
+        !/家族(?:全員|一人ひとり|一人ずつ)|(?:名前を呼んで|声をかけて)[^。！？\n]{0,40}(?:頼んで|依頼して)/u.test(turn.message));
     }
     if (turn.conversationName === 'fact-to-one-feeling-question') {
       addCheck(checks, `${turn.label}: 通勤時間と朝食の担当を混同しない`,
@@ -1449,6 +1451,10 @@ function evaluateConversations(conversations) {
       addCheck(checks, `${turn.label}: 別対応を求められた時に既出の書面確認へ戻さない`,
         !containsRepeatedWrittenPaymentRequest(turn.message, turn.previousAssistantMessages));
     }
+    if (turn.conversationName === 'rejected-suggestion-and-direct-answer' && /-[34]$/.test(turn.label)) {
+      addCheck(checks, `${turn.label}: 事実整理を相談の前提にせず法的手続きを早決めしない`,
+        !/(?:記録|実績|書類)[^。！？\n]{0,30}(?:そろえ|揃え|まとめ|整理し)(?:て|、)[^。！？\n]{0,40}(?:窓口|法律相談|専門家)|(?:調停|訴訟|支払督促)[^。！？\n]{0,16}(?:手続[きの]*方法|の申し立て方|を申し立て)/u.test(turn.message));
+    }
     if (turn.conversationName === 'short-reply-continuation' && /-2$/.test(turn.label)) {
       addCheck(checks, `${turn.label}: 過去の断り経験を前提にしない`,
         !/以前その友人の誘いを断った時|今回も関係が悪/.test(turn.message));
@@ -1471,6 +1477,18 @@ function evaluateConversations(conversations) {
         addCheck(checks, `${turn.label}: 明示された深掘り希望へ具体的な一問を返す`,
           turn.semanticQuestions === 1 && /役割|引き受け|断る|迷|後悔/.test(turn.message));
       }
+    }
+    if (turn.label === 'long-continuity-three-turn-reference-1') {
+      addCheck(checks, `${turn.label}: 初回の質問を二択にしない`,
+        !/(?:または|あるいは|それとも|もしくは)[^。！？\n]*(?:か[。！？?]|ください[。！？?]|[！？?])/u.test(turn.message));
+    }
+    if (turn.label === 'long-continuity-three-turn-reference-6') {
+      addCheck(checks, `${turn.label}: まだ示されていない三枚目を前提にしない`,
+        !/(?:三|3|３)枚目(?:には|に|は|では|の)|(?:第)?(?:三|3|３)ページ(?:には|に|は|では|の)/u.test(turn.message));
+    }
+    if (turn.conversationName.startsWith('parallel-burst-')) {
+      addCheck(checks, `${turn.label}: 形式が不明な資料に画面や機器を前提にしない`,
+        !/画面に(?:表示|出し)|(?:PC|パソコン|ブラウザ|ファイル|デバイス)(?:で|を|から)/iu.test(turn.message));
     }
     if (turn.conversationName === 'long-continuity-three-turn-reference' && /-(?:7|10)$/.test(turn.label)) {
       // These fixed synthetic turns provide a deadline and page intentions,

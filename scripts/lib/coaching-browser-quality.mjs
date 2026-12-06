@@ -17,7 +17,7 @@ export function chainsActionAfterSelection(answer) {
 /** A completion threshold is a concrete question without knowing the task. */
 export function asksForCompletionCriterion(answer) {
   const namedCriterion = /完成(?:の条件|の基準|条件|基準)|終わりの基準|仕上がりの目安|合格点/u;
-  const asksWhenEnough = /(?:どこまで|どの程度|どの状態まで|何ができていれば|何を満たせば)[^。！？\n]{0,42}(?:十分|完成|完了|合格|最低限|必要|区切り|仕上|基準|目安)/u;
+  const asksWhenEnough = /(?:どこまで|どの程度|どの(?:ような)?状態まで|何ができていれば|何を満たせば)[^。！？\n]{0,42}(?:十分|完成|完了|合格|最低限|必要|区切り|仕上|基準|目安)/u;
   return answer.split(/(?<=[。！？?\n])/u).some((sentence) =>
     asksUser.test(sentence) && (namedCriterion.test(sentence) || asksWhenEnough.test(sentence))
   ) && !/出社|オフィス|下書き|[1１]行|一行|パソコン|PC|ファイル|資料|タイマー/u.test(answer);
@@ -41,11 +41,12 @@ export function asksForConcretePerformanceCriterion(answer) {
 
 /** Preserve the competence concern without implying a judgment already happened. */
 export function addressesProspectivePerformanceCriterion(answer) {
+  const prospectiveCapability = /(?:能力|実力)(?:を|について)[^。！？\n]{0,16}(?:判断|評価)(?:しそう|すると思|されそう)/u;
   const assumedJudgment = new RegExp(
     `(?:${competenceConcern.source})[^。！？\\n]{0,25}(?:判断され|思われ|評価され|見られ|言われ)(?:た|ました|てい(?:る|た)|てしまった)`,
     'u'
   );
-  return competenceConcern.test(answer) &&
+  return (competenceConcern.test(answer) || prospectiveCapability.test(answer)) &&
     asksForConcretePerformanceCriterion(answer) &&
     !assumedJudgment.test(answer);
 }
