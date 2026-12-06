@@ -1423,7 +1423,7 @@ function evaluateConversations(conversations) {
     }
     if (turn.conversationName === 'topic-switch-fact-insight-action' && /-4$/.test(turn.label)) {
       addCheck(checks, `${turn.label}: 家族の予定が未提示なら時計時刻を示さない`,
-        !/(?:[0-9０-９一二三四五六七八九十]+時(?:[0-9０-９一二三四五六七八九十]+分)?|[0-9０-９]{1,2}[:：][0-9０-９]{2})/.test(turn.message));
+        !/(?:[0-9０-９一二三四五六七八九十]+時(?![間的限代期])|[0-9０-９]{1,2}[:：][0-9０-９]{2})/.test(turn.message));
     }
     if (turn.conversationName === 'factual-negative-answer') {
       addCheck(checks, `${turn.label}: 質問への短い返事を文脈に結び付ける`,
