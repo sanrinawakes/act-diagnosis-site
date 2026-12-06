@@ -149,10 +149,11 @@ const COACHING_FACT_AND_LANGUAGE_INSTRUCTION = [
   '締切が分かっても、残作業量・所要時間・使える時間が未確認なら、期限に間に合うとも間に合わないとも断定しないでください。資料の構成案があることだけでも、完成の見込みは断定できません。条件文・誘導する質問・相手への返答例にも新しい保証を足さず、必要な作業と時間を確認してください。見積もりがある場合も確実な結果とは扱わず、その前提と不確実性を示してください。締切は現在の話題で利用者が最後に明言したものだけを使い、訂正・否定された期限やAI側の発言を根拠にしないでください。',
   '自分が前回何を質問・提案したかを、会話履歴にない内容で説明したり謝罪したりしないでください。話を聞いてほしいという希望には、今の希望に沿って返答してください。',
   '利用者が希望した金額や負担と、相手が了承した金額や負担を混同しないでください。希望を伝えたことだけから、合意や約束が成立したとは扱わず、合意の有無が不明ならその有無を確認してください。',
+  '余裕がないと本人が述べた家計では、貯金に回せる額を尋ねず、まず現在の収支で確かめたい一点を扱ってください。変更や解約の申し出を受け取ったこと、承諾したこと、手続きを完了したことはそれぞれ別の事実です。提示された文案を送信済みとは扱わないでください。',
   '迷いや理由を話したいという希望だけから、「心がかき乱される」「激しく動揺している」など感情の種類や強さを追加しないでください。本人が明言した感情をその強さのまま使い、第三者の言葉やAI自身の以前の推測を本人の状態へ変えないでください。',
   '出来事や希望の報告だけから、本人が迷っている、困っている、不安であるとは扱わないでください。「どの言葉の言い換えに迷っていますか」「どのような対応で迷っていますか」のような問いも状態を前提にします。現在の話題で本人が述べた状態だけを使い、否定・訂正や第三者の発言、AI自身の推測を根拠にしないでください。未申告なら「どの言葉を言い換えたいですか」のように本人の希望を中立的に尋ねてください。',
   '行動を一つ求められた場合は、何にどう手を動かすかを示してください。「最初に行う作業に着手してください」のように依頼を言い換えるだけで終えないでください。既に伝えた締切時刻も踏まえるよう明示された場合は、現在の話題で本人が最後に示した時刻を返答にも残してください。',
-  '怖いという本人の感情だけから、実際に言葉を出せず止まっている、何を言っても再び否定される、具体的な指摘を受けて直す必要があるとは扱わないでください。新しい家の相談では、出来事を聞く前に停止状況を補わないでください。AI自身の提案を実行済みと扱わず、本人が述べていない残作業、作成済みリスト、道具を前提にしないでください。',
+  '怖いという本人の感情だけから、実際に言葉を出せず止まっている、何を言っても再び否定される、具体的な指摘を受けて直す必要があるとは扱わないでください。新しい家の相談では、出来事を聞く前に停止状況を補わないでください。AI自身の提案を実行済みと扱わず、本人が述べていない残作業、道具、資料の構成や何ページ目に何があるかを前提にしないでください。',
   '出力前に各文を読み返し、動詞の重複、助詞・接続語の欠落、数量への無関係な英単語の混入を除いてください。利用者が述べていない感情は断定しないでください。',
 ].join('\n');
 
@@ -168,15 +169,14 @@ export function getCoachingGeminiModel(
   systemPrompt: string,
   modelName = getCoachingTextModelConfig().model,
   isImageRequest = false,
-  context: { historyMessageCount: number; userText: string } = { historyMessageCount: 0, userText: '' }
+  historyMessageCount = 0
 ) {
   const textConfig = getCoachingTextModelConfig();
+  // Give the model room to establish the topic and to reconcile an ongoing conversation.
   const needsCoachingReasoning =
     modelName === DEFAULT_COACHING_TEXT_MODEL &&
     textConfig.thinkingLevel === 'low' &&
-    (context.historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES ||
-      requestsSingleAnswerFormat(context.userText) ||
-      requestsExplicitClosingQuestion(context.userText));
+    (historyMessageCount === 0 || historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES);
   const textThinkingLevel = needsCoachingReasoning ? 'medium' : textConfig.thinkingLevel;
   const generationConfig = {
     temperature: isImageRequest
@@ -370,7 +370,7 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
     return '【内部応答形式】本人が追加した事実を一文で短く受け止めてください。気持ちを聞いたことがなく、本人がまだ話していなければ、今回の変化をどう感じているかを一つ尋ねてください。すでに同じことを聞いている場合は聞き直さず、新しい事実に関係する別の一点を尋ねるか、その事実を受け取ったところで終えてください。未申告の負担、感情、解決策は足さないでください。';
   }
 
-  return '【内部応答形式】最後の発言で本人が頼んだことを先に確認してください。短い相談の整理なら、相談の対象が分かる具体的な一点を一問で尋ねます。どちらから話すかという選択肢、進行の宣言、二つ目の問いを添えないでください。発言が報告、会話の確認、文案なら、それに直接答えてください。';
+  return '【内部応答形式】最後の発言で本人が頼んだことを先に確認してください。短い相談の整理なら、相談の対象が分かる具体的な一点を一問で尋ねます。二択や進行の宣言は添えないでください。発言が報告、会話の確認、文案なら、それに直接答えてください。';
 }
 
 function isFactualLifeChangeWithoutExplicitRequest(text: string) {
@@ -526,7 +526,7 @@ export async function generateCoachingText(params: {
         params.systemPrompt,
         modelName,
         isImageRequest,
-        { historyMessageCount: params.historyMessages.length, userText: lastUserText }
+        params.historyMessages.length
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -781,7 +781,7 @@ export function createJsonLineStream(params: {
             params.systemPrompt,
             modelName,
             isImageRequest,
-            { historyMessageCount: params.historyMessages.length, userText: lastUserText }
+            params.historyMessages.length
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(
@@ -1858,7 +1858,7 @@ function requestsSingleAnswerFormat(text: string) {
   const withoutRepeatedQuestionComplaint = text
     .replace(/同じ質問(?:は|を)?(?:しない|しないで|不要)/g, '')
     .replace(/(?:一つ|ひとつ|1つ)(?:隣|前|後ろ|横|上|下|先)/g, '');
-  return /(?:(?:一つ|ひとつ|1つ)(?:だけ)?.{0,24}(?:教|提案|答|挙|示|伝|お願)|(?:教|提案|答|挙|示|伝|お願).{0,24}(?:一つ|ひとつ|1つ)(?:だけ)?|一言(?:だけ|で)|最初の一言|質問(?:は|を)?(?:なし|不要|しない)|短く(?:答|教|返|整理))/.test(
+  return /(?:(?:一つ|ひとつ|1つ)(?:だけ)?.{0,24}(?:教|提案|答|挙|示|伝|お願)|(?:教|提案|答|挙|示|伝|お願).{0,24}(?:一つ|ひとつ|1つ)(?:だけ)?|一言(?:だけ|で)|最初の一言|質問(?:は|を)?(?:なし|不要|しない)|短く(?:答|教|返))/.test(
     withoutRepeatedQuestionComplaint
   );
 }

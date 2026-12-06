@@ -86,7 +86,7 @@ async function runGemini(
     systemPrompt,
     modelName,
     images.length > 0,
-    { historyMessageCount: messages.length - 1, userText: lastUserText }
+    messages.length - 1
   );
   const chat = model.startChat({ history });
   const result = await chat.sendMessageStream(
