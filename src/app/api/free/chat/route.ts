@@ -346,8 +346,7 @@ export async function POST(request: NextRequest) {
     const historyMessages = compactMessages.slice(0, -1);
     const lastUserParts = buildGeminiParts(
       lastUserText,
-      inlineAttachments,
-      historyMessages
+      inlineAttachments
     );
     const telemetry = {
       route: '/api/free/chat',

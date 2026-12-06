@@ -15,9 +15,9 @@ import {
   generateCoachingText,
   getCoachingGeminiModelName,
   minimallySanitizeCoachingOutput,
+  prepareCoachingTurn,
   prepareGeminiHistory,
   prepareGeminiRequestHistory,
-  stripInternalResponseStyleHint,
 } from '../src/lib/coaching-gemini';
 import {
   coachingConversationPriorityPrompt,
@@ -109,41 +109,31 @@ describe('conversation continuity hints', () => {
   ];
 
   it('「何も言わない」の主語を直前の質問から引き継ぐ', () => {
-    const parts = buildGeminiParts('何も言わない', [], history);
-    const hint = parts
-      .map((part) => ('text' in part ? part.text : ''))
-      .join('\n');
+    const turn = prepareCoachingTurn(buildGeminiParts('何も言わない', []), history);
 
-    expect(hint).toContain('直前の質問で尋ねた相手や対象を主語として引き継ぐ');
-    expect(stripInternalResponseStyleHint(hint)).toBe('何も言わない');
+    expect(turn.turnInstruction).toContain('直前の質問で尋ねた相手や対象を主語として引き継ぐ');
+    expect(turn.turnInstruction).not.toContain(history[0].content);
+    expect(turn.parts).toEqual([{ text: '何も言わない' }]);
   });
 
   it('拒否された提案を言い換えて繰り返さない指示を加える', () => {
-    const parts = buildGeminiParts('できない', [], [
+    const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts('できない', []), [
       {
         role: 'assistant',
         content: 'もう一度ご主人へ伝えてみてください。',
       },
     ]);
-    const hint = parts
-      .map((part) => ('text' in part ? part.text : ''))
-      .join('\n');
-
     expect(hint).toContain('否定した提案');
     expect(hint).toContain('人生全体の無気力や疲労へ意味を広げない');
   });
 
   it('提案後の「何も言わない」を提案実行済みとは決めつけない', () => {
-    const parts = buildGeminiParts('何も言わない', [], [
+    const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts('何も言わない', []), [
       {
         role: 'assistant',
         content: '支払日と方法を事務的に確認してみてください。',
       },
     ]);
-    const hint = parts
-      .map((part) => ('text' in part ? part.text : ''))
-      .join('\n');
-
     expect(hint).toContain('直前の提案を実行した結果へ勝手に変えない');
   });
 
@@ -156,27 +146,25 @@ describe('conversation continuity hints', () => {
           mimeType: 'image/png',
           data: 'aGVsbG8=',
         },
-      ],
-      []
+      ]
     );
-    const hint = parts
-      .map((part) => ('text' in part ? part.text : ''))
-      .join('\n');
+    const turn = prepareCoachingTurn(parts, []);
 
-    expect(hint).toContain('添付画像を実際に確認');
-    expect(hint).toContain('利用範囲の説明');
+    expect(turn.turnInstruction).toContain('添付画像を実際に確認');
+    expect(turn.turnInstruction).toContain('利用範囲の説明');
+    expect(turn.parts).toEqual(parts);
   });
 
   it('短さだけの指定を行動提案の依頼に変えない', () => {
     const user = 'その言葉を聞いて少し残念でした。短く返してください。';
-    const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
+    const { turnInstruction: hint, parts } = prepareCoachingTurn(buildGeminiParts(user, []), []);
 
     expect(hint).toContain('長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します');
     expect(hint).toContain('短縮なら内容と数を保ちます');
     expect(hint).toContain('元の動詞、対象、方法、実行日はそのまま残し');
     expect(hint).toContain('元の答えにない道具は足しません');
     expect(hint).not.toContain('資料を開いて確認する');
-    expect(stripInternalResponseStyleHint(hint)).toBe(user);
+    expect(parts).toEqual([{ text: user }]);
   });
 
   it('疲れの報告への短い返事と明示された行動の依頼を同じものとして扱わない', () => {
@@ -184,7 +172,7 @@ describe('conversation continuity hints', () => {
       '今日は少し疲れました。短く返してください。',
       '今日は少し疲れました。明日できることを一つ教えてください。',
     ]) {
-      const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
+      const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts(user, []), []);
       expect(hint).toContain('返事の長さだけを指定された時は、その内容を受け取った一文');
       expect(hint).toContain('行動を明示的に求めた時は指定された時期と対象に沿う一動作');
     }
@@ -192,8 +180,7 @@ describe('conversation continuity hints', () => {
 
   it('一つの行動を頼まれた時は準備と後続の動作まで数える指示を直近の入力に添える', () => {
     const user = '明日まず何をすればいいか、一つだけ短く教えてください。';
-    const parts = buildGeminiParts(user, []);
-    const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
+    const { turnInstruction: hint, parts } = prepareCoachingTurn(buildGeminiParts(user, []), []);
 
     expect(getCoachingSystemPrompt()).toContain(coachingSingleActionInstruction);
     expect(coachingConversationPriorityPrompt).toContain(coachingSingleActionInstruction);
@@ -201,34 +188,31 @@ describe('conversation continuity hints', () => {
     expect(hint).toContain('指定された時間帯に利用者が実行する動詞を一つにします');
     expect(hint).toContain('記録する対象が未選択なら選ぶ動作だけを返します');
     expect(hint).toContain('選ぶことと記録することを同じ文に書いても二動作');
-    expect(stripInternalResponseStyleHint(hint)).toBe(user);
+    expect(parts).toEqual([{ text: user }]);
   });
 
   it('短い相談の整理では二択を避けて具体的な一点を尋ねる', () => {
     const user = '仕事のことで少し落ち込んでいます。短く整理を手伝ってください。';
-    const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
+    const { turnInstruction: hint, parts } = prepareCoachingTurn(buildGeminiParts(user, []), []);
 
     expect(hint).toContain('具体的な一点を一問で尋ねます');
     expect(hint).toContain('二択や進行の宣言は添えない');
-    expect(stripInternalResponseStyleHint(hint)).toBe(user);
+    expect(parts).toEqual([{ text: user }]);
   });
 
   it('断る文面には未提示の理由を足さないよう指示する', () => {
-    const parts = buildGeminiParts('急な依頼を角を立てずに断る一言を教えてください。', []);
-    const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
+    const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts('急な依頼を角を立てずに断る一言を教えてください。', []), []);
 
     expect(hint).toContain('断る意思と相手への配慮だけ');
     expect(hint).toContain('業務で手一杯、都合が悪いなどの理由も足さない');
   });
 
   it('人間関係の事実が追加されても先に尋ねた気持ちを聞き直さない', () => {
-    const parts = buildGeminiParts('夫には毎月、家賃を全額払ってほしいと伝えています。それでも払われません。', [], [
+    const parts = buildGeminiParts('夫には毎月、家賃を全額払ってほしいと伝えています。それでも払われません。', []);
+    const { turnInstruction: hint } = prepareCoachingTurn(parts, [
       { role: 'assistant', content: 'その状況をどのように感じていますか？' },
     ]);
-    const hint = parts.map(part => ('text' in part ? part.text : '')).join('\n');
-
-    expect(hint).toContain('すでに同じことを聞いている場合は聞き直さず');
-    expect(hint).toContain('その事実を受け取ったところで終えて');
+    expect(hint).toContain('気持ちを聞き直さず、その事実を一文で受け止めて終えて');
   });
 });
 

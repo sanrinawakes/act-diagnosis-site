@@ -10,6 +10,7 @@ import {
   buildGeminiParts,
   getCoachingGeminiModel,
   getCoachingGeminiModelName,
+  prepareCoachingTurn,
 } from '../src/lib/coaching-gemini';
 
 const { getGenerativeModel } = vi.hoisted(() => ({ getGenerativeModel: vi.fn() }));
@@ -117,5 +118,18 @@ describe('Gemini 3.6 latency defaults', () => {
   });
   it.each(['minimal', 'low', 'medium'] as const)('preserves explicit %s for 3.6', (level) => {
     expect(getCoachingTextModelConfig({ COACHING_TEXT_MODEL: 'gemini-3.6-flash', COACHING_TEXT_THINKING_LEVEL: level }).thinkingLevel).toBe(level);
+  });
+
+  it('passes only trusted turn instructions in the system prompt', () => {
+    const userText = '何も言わない';
+    const history = [{ role: 'assistant' as const, content: 'この前の返事は覚えていますか？' }];
+    const turn = prepareCoachingTurn(buildGeminiParts(userText, []), history);
+
+    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, history.length, turn.turnInstruction);
+
+    const config = getGenerativeModel.mock.lastCall?.[0];
+    expect(config.systemInstruction).toContain(turn.turnInstruction);
+    expect(config.systemInstruction).not.toContain(history[0].content);
+    expect(turn.parts).toEqual([{ text: userText }]);
   });
 });

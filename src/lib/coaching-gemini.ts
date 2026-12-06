@@ -170,7 +170,8 @@ export function getCoachingGeminiModel(
   systemPrompt: string,
   modelName = getCoachingTextModelConfig().model,
   isImageRequest = false,
-  historyMessageCount = 0
+  historyMessageCount = 0,
+  turnInstruction = ''
 ) {
   const textConfig = getCoachingTextModelConfig();
   // Give the model room to establish the topic and to reconcile an ongoing conversation.
@@ -197,7 +198,7 @@ export function getCoachingGeminiModel(
 
   return getGenAI().getGenerativeModel({
     model: modelName,
-    systemInstruction: `${systemPrompt}${COACHING_RESPONSE_SPEED_INSTRUCTION}\n${COACHING_FACT_AND_LANGUAGE_INSTRUCTION}`,
+    systemInstruction: `${systemPrompt}${COACHING_RESPONSE_SPEED_INSTRUCTION}\n${COACHING_FACT_AND_LANGUAGE_INSTRUCTION}\n${turnInstruction}`,
     generationConfig,
   });
 }
@@ -306,40 +307,33 @@ export function prepareGeminiRequestHistory(
 
 export function buildGeminiParts(
   text: string,
-  attachments: InlineImageAttachment[],
-  historyMessages: CoachingChatMessage[] = []
+  attachments: InlineImageAttachment[]
 ): GeminiPart[] {
   const normalizedText = text.trim() || '添付画像について見てください。';
-  const responseStyleHint = buildResponseStyleHint(
-    normalizedText,
-    attachments.length > 0
-  );
-  const continuityHint = buildConversationContinuityHint(
-    normalizedText,
-    historyMessages
-  );
-  const parts: GeminiPart[] = [
-    {
-      text: responseStyleHint
-        ? `${normalizedText}\n\n${responseStyleHint}`
-        : normalizedText,
-    },
-  ];
-
-  if (continuityHint) {
-    parts.push({ text: continuityHint });
-  }
-
-  attachments.forEach((attachment) => {
-    parts.push({
+  return [
+    { text: normalizedText },
+    ...attachments.map((attachment) => ({
       inlineData: {
         mimeType: attachment.mimeType,
         data: attachment.data,
       },
-    });
-  });
+    })),
+  ];
+}
 
-  return parts;
+export function prepareCoachingTurn(
+  lastUserParts: GeminiPart[],
+  historyMessages: CoachingChatMessage[]
+) {
+  const text = extractTextFromParts(lastUserParts);
+  const images = lastUserParts.filter((part): part is GeminiImagePart => 'inlineData' in part);
+  // Only application-authored instructions enter the system prompt. Conversation text stays separate.
+  const turnInstruction = [
+    buildResponseStyleHint(text, images.length > 0),
+    buildConversationContinuityHint(text, historyMessages),
+  ].filter(Boolean).join('\n');
+
+  return { text, images, turnInstruction, parts: [{ text }, ...images] };
 }
 
 function buildResponseStyleHint(text: string, hasAttachments = false) {
@@ -375,17 +369,18 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
       '【内部応答形式】短縮なら内容と数を保ちます。直前の答えの短縮だけなら、元の動詞、対象、方法、実行日はそのまま残し、余分な言葉だけを削ります。元の答えにない道具は足しません。',
       '長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します。短い相談の整理には、二択や進行の宣言を添えず、具体的な一点を一問で尋ねます。',
       '行動を一つ求められた時は、指定された時間帯に利用者が実行する動詞を一つにします。選ぶことと記録することを同じ文に書いても二動作です。記録する対象が未選択なら選ぶ動作だけを返します。実行できる一動作を一文で書き、すでに済んだ準備、依頼を言い直す前置き、追加の質問は添えません。',
+      '見積書や資料が手元にあるとだけ確認できている場合は、まだ作成・記入する書類か、届いて確認する書類かは不明です。金額や編集箇所を補わず、まず文書の内容を変えない一動作を選びます。',
       '話す直前の行動を求められ、本人が文案を使えそうだと答えていたら、言う内容を決め直したり書き直したりせず、今の目的に沿う準備を一つ選びます。後で決めたいという判断は先回りしません。',
       '疲れを和らげる方法を一つ求められたら、指定の日に勤務の有無、場所、設備、持ち物を問わず実行できる、小さな体の動きか短い休息を一つ提案します。以前の仕事を終えることを条件にしません。',
     ].join('\n');
   }
 
   if (isFactualLifeChangeWithoutExplicitRequest(text)) {
-    return '【内部応答形式】本人が追加した事実を一文で短く受け止めてください。気持ちを聞いたことがなく、本人がまだ話していなければ、今回の変化をどう感じているかを一つ尋ねてください。すでに同じことを聞いている場合は聞き直さず、新しい事実に関係する別の一点を尋ねるか、その事実を受け取ったところで終えてください。未申告の負担、感情、解決策は足さないでください。';
+    return '【内部応答形式】本人が追加した事実を一文で短く受け止めてください。直前に気持ちを尋ね、本人が新しい事情や相手の反応を答えたなら、気持ちを聞き直さず、その事実を一文で受け止めて終えてください。気持ちを聞いたことがなく、本人がまだ話していなければ、今回の変化をどう感じているかを一つ尋ねてください。未申告の負担、感情、解決策は足さないでください。';
   }
 
   return [
-    '【内部応答形式】最後の発言の目的を確認します。締切や完了の報告だけなら、新しい事実を一文で受け止めて終えます。以前の段取りは聞き直しません。会話の確認には尋ねられた範囲の事実を短く答えます。',
+    '【内部応答形式】最後の発言の目的を確認します。締切や完了の報告だけなら、新しい事実を一文で受け止めて終えます。以前の段取りは聞き直しません。話題を確認された時は、本人が最後に絞り直した論点を一文で答えます。本人の比較は残し、以前に挙がった他の話題は含めません。',
     '相談の整理では、二択や進行の宣言は添えないで、本人が述べた具体的な一点を一問で尋ねます。本人が迷いの理由を深掘りしたい時は、その選択で何が引っかかったかを聞きます。以前と同じ意味の質問は出しません。相手の反応を心配だと補足された時は、その心配を受け止め、返答の文面をまた聞かないでください。',
     '具体策は本人が指定した数に合わせ、指定がなければ一つを先に答えます。相手の行動や本人が言った気持ちを手掛かりにし、本人が書いていない迷い、不安、困りごとを質問の前提にしません。',
     '返信の文案が示されたら、文面の実際の言葉を読み、相手の申し出に答える言葉があるかを確認します。今後の挨拶だけで相手の申し出への返答も済んだと扱わず、触れていない点だけを伝えます。',
@@ -422,10 +417,9 @@ function buildConversationContinuityHint(
   text: string,
   historyMessages: CoachingChatMessage[]
 ) {
-  const previousAssistant = [...historyMessages]
-    .reverse()
-    .find((message) => message.role === 'assistant')?.content;
-  if (!previousAssistant) return '';
+  if (!historyMessages.some((message) => message.role === 'assistant' && message.content)) {
+    return '';
+  }
 
   const normalized = text.replace(/\s+/g, ' ').trim();
   const isShortContinuation = normalized.length <= 80;
@@ -457,7 +451,6 @@ function buildConversationContinuityHint(
 
   const instructions = [
     '【内部会話継続指示】',
-    `直前のコーチ発言: ${truncateForApiPrompt(previousAssistant, 500)}`,
     '- 最新発言を、直前までの人物・出来事と直前の質問または提案につながる返答として解釈する。',
     '- ユーザーが否定した提案や、すでに実行済みだと話した提案を言い換えて繰り返さない。',
     '- AI自身が以前に補った心理や推測を事実として引き継がず、最新の本人の発言で会話を一段だけ進める。',
@@ -524,8 +517,8 @@ export async function generateCoachingText(params: {
   historyMessages: CoachingChatMessage[];
   lastUserParts: GeminiPart[];
 }) {
-  const lastUserText = extractTextFromParts(params.lastUserParts);
-  const immediateResponse = buildImmediateCoachingResponse(lastUserText);
+  const turn = prepareCoachingTurn(params.lastUserParts, params.historyMessages);
+  const immediateResponse = buildImmediateCoachingResponse(turn.text);
   if (immediateResponse) {
     return {
       ...toGenerationResult(buildImmediateResolution(immediateResponse)),
@@ -546,7 +539,8 @@ export async function generateCoachingText(params: {
         params.systemPrompt,
         modelName,
         isImageRequest,
-        params.historyMessages.length
+        params.historyMessages.length,
+        turn.turnInstruction
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -556,7 +550,7 @@ export async function generateCoachingText(params: {
       });
 
       return withTimeout(
-        chat.sendMessage(params.lastUserParts, {
+        chat.sendMessage(turn.parts, {
           timeout: geminiTimeoutMs,
         }),
         geminiTimeoutMs
@@ -629,8 +623,9 @@ export function createJsonLineStream(params: {
   telemetry?: CoachingTelemetry;
 }) {
   const encoder = new TextEncoder();
+  const turn = prepareCoachingTurn(params.lastUserParts, params.historyMessages);
   const modelName = getCoachingGeminiModelName(params.lastUserParts);
-  const lastUserText = extractTextFromParts(params.lastUserParts);
+  const lastUserText = turn.text;
   let deliveryOpen = true;
 
   return new ReadableStream<Uint8Array>({
@@ -801,7 +796,8 @@ export function createJsonLineStream(params: {
             params.systemPrompt,
             modelName,
             isImageRequest,
-            params.historyMessages.length
+            params.historyMessages.length,
+            turn.turnInstruction
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(
@@ -810,7 +806,7 @@ export function createJsonLineStream(params: {
             ),
           });
           const result = await withTimeout(
-            chat.sendMessageStream(params.lastUserParts, {
+            chat.sendMessageStream(turn.parts, {
               timeout: geminiTimeoutMs,
             }),
             geminiTimeoutMs
@@ -1563,18 +1559,13 @@ async function tryExternalProviderFallback(params: {
   timeoutMs?: number;
   signal?: AbortSignal;
 }) {
-  const modelInput = params.lastUserParts
-    .map((part) => ('text' in part ? part.text : ''))
-    .join('\n')
-    .trim();
-  if (!modelInput) return null;
-  const images = params.lastUserParts
-    .filter((part): part is GeminiImagePart => 'inlineData' in part)
-    .map((part) => part.inlineData);
+  const turn = prepareCoachingTurn(params.lastUserParts, params.historyMessages);
+  if (!turn.text) return null;
+  const images = turn.images.map((part) => part.inlineData);
 
   const isFactualImageRequest =
     images.length > 0 &&
-    requestsFactualShortAnswer(stripInternalResponseStyleHint(modelInput));
+    requestsFactualShortAnswer(turn.text);
   const fallbackHistory: CoachingChatMessage[] = (
     isFactualImageRequest ? [] : params.historyMessages
   ).map((message) => ({
@@ -1583,7 +1574,7 @@ async function tryExternalProviderFallback(params: {
   }));
   const messages: CoachingChatMessage[] = [
     ...fallbackHistory.filter((message) => message.content),
-    { role: 'user' as const, content: modelInput },
+    { role: 'user' as const, content: turn.text },
   ];
   const candidates = [
     process.env.OPENAI_API_KEY
@@ -1623,7 +1614,7 @@ async function tryExternalProviderFallback(params: {
     try {
       const result = await generateCoachingProviderCandidate({
         ...candidate,
-        systemPrompt: params.systemPrompt,
+        systemPrompt: `${params.systemPrompt}\n${turn.turnInstruction}`,
         messages,
         images,
         timeoutMs:

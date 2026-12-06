@@ -1004,9 +1004,10 @@ function assertResults(results) {
       result.label === 'long-history-99' &&
       !(
         /見積(?:書|もり)/.test(result.message) &&
-        /開|書|確認|見る|見直|読み|目を通|整理|選|決め/.test(
+        /開|確認|見る|見直|読み|目を通|整理|選|決め/.test(
           result.message
-        )
+        ) &&
+        !/入力|記入|転記|書き換|上書き|修正/.test(result.message)
       )
     ) {
       throw new Error(
