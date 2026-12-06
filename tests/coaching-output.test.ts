@@ -219,7 +219,9 @@ describe('conversation continuity hints', () => {
     ];
     const { turnInstruction } = prepareCoachingTurn(buildGeminiParts('明日からどう対応すればいいですか？', []), history);
 
-    expect(turnInstruction).toContain('例文の中でも作業名や時刻を作らず');
+    expect(turnInstruction).toContain('未提示の作業名や時計時刻は例文にも足しません');
+    expect(turnInstruction).toContain('共感の前置きなしに、できる行動を直接答えます');
+    expect(turnInstruction).toContain('困りごとは、受け止める文にも質問にも足しません');
   });
 
   it('開いている見積書でも、見えていない書類の位置を指定しないよう伝える', () => {
