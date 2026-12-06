@@ -53,6 +53,37 @@ describe('finite situation and task grounding in standard evaluation', () => {
   });
 });
 
+describe('one action in standard coaching evaluation', () => {
+  const request = '明日まず何をすればいいか、一つだけ短く教えてください。';
+  const checkName = '依頼された行動を一つに絞る';
+
+  it.each([
+    '明日、手元にある見積書を開いて内容を確認してください。',
+    '明日、見積書を開き、最初の金額を確認しましょう。',
+    '明日、作業を一つ選んで取りかかってください。',
+    '明日、資料を開いてください。次に目を通してください。',
+  ])('rejects separately executable advice: %s', (answer) => {
+    expect(passed(request, answer, checkName)).toBe(false);
+  });
+
+  it.each([
+    '明日、手元にある見積書を開いてください。',
+    '明日、すでに開いている見積書の金額を確認してください。',
+    '明日、机に座ったら、読む資料を一つ選んでください。',
+    '明日、上司に伝える予定変更の内容を一文で書いてください。',
+    '「資料を開いて確認してください」と伝えてください。',
+  ])('accepts one operation with context or quoted wording: %s', (answer) => {
+    expect(passed(request, answer, checkName)).toBe(true);
+  });
+
+  it('lets the user request a procedure or a closing question', () => {
+    expect(passed('明日、見積書を確認する手順を教えてください。',
+      '見積書を開いて内容を確認してください。', checkName)).toBeUndefined();
+    expect(passed('明日の行動を一つ提案して、最後に質問を一つしてください。',
+      '明日、見積書を開いてください。見積書のどこを理解したいですか？', checkName)).toBe(true);
+  });
+});
+
 // Exact 020120 R1 T9 public delivery; no provider-original claim.
 const artifactCauseObserved = {
   "history": [

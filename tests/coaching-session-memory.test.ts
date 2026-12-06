@@ -56,6 +56,20 @@ describe('mergeRecentCoachingMessages', () => {
 
     expect(mergeRecentCoachingMessages(history, history)).toEqual(history);
   });
+
+  it('日時が同じDB履歴とリクエストが同じ発言を持つ場合は重複させず送信順を使う', () => {
+    const repeated = { role: 'assistant' as const, content: '前の話について尋ねます。' };
+    const request = [
+      { role: 'user' as const, content: '前の話もありました。' },
+      repeated,
+      { role: 'user' as const, content: '今話したいのは別のことです。' },
+      repeated,
+      { role: 'user' as const, content: '何の話ですか？' },
+    ];
+
+    expect(mergeRecentCoachingMessages([...request].reverse(), request, true)).toEqual(request);
+    expect(mergeRecentCoachingMessages([request[0], repeated, repeated, request[2], request[4]], request, true)).toEqual(request);
+  });
 });
 
 describe('shouldRefreshSessionMemory', () => {
@@ -130,6 +144,33 @@ describe('shouldPreferRequestOnlyContext', () => {
 });
 
 describe('buildCoachingSessionContext', () => {
+  it('日時が同じ履歴を保存順と送信順で二重に渡さない', async () => {
+    const request = [
+      { role: 'user' as const, content: '前の話もありました。' },
+      { role: 'assistant' as const, content: '前の話について尋ねます。' },
+      { role: 'user' as const, content: '今話したいのは別のことです。' },
+      { role: 'assistant' as const, content: '前の話について尋ねます。' },
+      { role: 'user' as const, content: '何の話ですか？' },
+    ];
+    const createdAt = new Date().toISOString();
+    const sessionId = '22222222-2222-4222-8222-222222222222';
+    const sessionQuery = createAwaitableQuery({ data: { id: sessionId }, error: null });
+    const chatQueries = [
+      createAwaitableQuery({ count: request.length, error: null }),
+      createAwaitableQuery({ data: [], error: null }),
+      createAwaitableQuery({ data: request.map((message) => ({ ...message, created_at: createdAt })), error: null }),
+    ];
+    const supabaseAdmin = {
+      from: (table: string) => table === 'chat_sessions' ? sessionQuery : chatQueries.shift(),
+    } as unknown as SupabaseClient;
+
+    const result = await buildCoachingSessionContext({ supabaseAdmin, sessionId, userId: 'owner', requestMessages: request });
+
+    expect(result.totalStoredMessages).toBe(request.length);
+    expect(result.messages).toEqual(request);
+    expect(result.memoryUsed).toBe(false);
+  });
+
   it('初回の長期履歴は返信前の文脈へ含め、DB保存だけ完了後へ渡す', async () => {
     const sessionId = '22222222-2222-4222-8222-222222222222';
     const recentMessages = Array.from({ length: 24 }, (_, index) => ({

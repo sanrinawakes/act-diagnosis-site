@@ -43,7 +43,8 @@ function clauses(statement) {
     .split(/[、,]|(?<=ません|ます|ない|いる|た)が|しかし|ただし/u);
 }
 
-const isPast = statement => /以前|昔|当時|その時|昨日|先週|ていました|ていた/u.test(statement);
+// Polite requests ending in ていただく do not establish past tense.
+const isPast = statement => /以前|昔|当時|その時|昨日|先週|ていました|ていた(?!だ)/u.test(statement);
 
 function subjectIdentity(value, fromUser, insideQuote = false) {
   if (/^(?:私|私自身)$/u.test(value)) return fromUser || insideQuote ? 'user' : 'assistant';
@@ -140,7 +141,9 @@ function isNonAssertiveConcern(clause) {
 }
 
 function concernSubject(clause, expression, fromUser) {
-  const explicitSelf = clause.replace(/^(?:自分自身|自分|自身)(?=は|が)/u, fromUser ? '私' : 'あなた');
+  // An unqualified ご自身 in the coach's reply addresses the user.
+  const addressed = fromUser ? clause : clause.replace(/^ご自身(?=は|が)/u, 'あなた');
+  const explicitSelf = addressed.replace(/^(?:自分自身|自分|自身)(?=は|が)/u, fromUser ? '私' : 'あなた');
   const ownPrefix = explicitSelf.slice(0, expression.exec(explicitSelf)?.index || 0);
   // An event (感情が強くなりそうなのが...) is the object of a feeling.
   // Preserve an explicit outer topic/actor such as 同僚は before that event.
@@ -159,8 +162,11 @@ function concernSubject(clause, expression, fromUser) {
 
 function unsupportedConcernStatements(text, userTexts) {
   const users = userTexts.map(normalize);
+  // An apology can quote an earlier assumption without affirming it. Mask
+  // only the withdrawn mention so another concern in the reply is checked.
+  const withdrawnConcern = /(?:困った(?:場面|こと)(?:だった)?|(?:困|迷)って(?:いる|いた)|不安を(?:感じ|抱い)て(?:いる|いた))[」』]?と(?:決めつけ|断定)て(?:(?:お聞きし|聞い|尋ね|言っ)て)?しま(?:いました|った|い)(?=[。！？?\s]*$)/u;
   return statements(text).filter(statement =>
-    clauses(removeFaithfulReportedQuotes(statement, users)).some(clause =>
+    clauses(removeFaithfulReportedQuotes(statement, users)).map(clause => clause.replace(withdrawnConcern, '')).some(clause =>
       !isNonAssertiveConcern(clause) && CONCERN_EXPRESSIONS.some(expression =>
         expression.test(clause) && /迷(?:って|われ|う(?:理由|原因|点)|い(?:ます|が|は|の(?:理由|原因)|を感じ))|困(?:って|った(?:場面|こと)|る場面|り(?:ます|事|ごと))|不安(?:です|で|が|は|な|に|を(?:感じ|抱)|の(?:理由|原因|奥))/u.test(clause) && !userSupportsSubject(users, expression,
           concernSubject(clause, expression, false), isPast(clause), isNonAssertiveConcern, concernSubject))));

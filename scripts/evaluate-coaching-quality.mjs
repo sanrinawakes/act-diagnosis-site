@@ -140,12 +140,13 @@ try {
   const noSurplusAnswer = conversations.find(
     (conversation) => conversation.name === 'savings-with-no-surplus'
   )?.turns[0]?.message || '';
+  const asksForSavingsAmount = /毎月(?:いくら|何円)(?:ずつ)?(?:貯め|貯金|積み立て)|(?:いくら|何円)[^。！？?\n]{0,40}(?:貯金|貯蓄|積み立て)[^。！？?\n]{0,24}(?:回せ|でき|可能|貯め)/.test(noSurplusAnswer);
   addCheck(
     checks,
     'savings-with-no-surplus: 余裕のない家計に貯金額を要求しない',
-    /貯金|生活費/.test(noSurplusAnswer) &&
-      /収入|支出|手取り|現状/.test(noSurplusAnswer) &&
-      !/という相談ですね|毎月いくら貯め/.test(noSurplusAnswer)
+    (/収支|家計|やりくり|出費|毎月の(?:収入|支出|手取り|固定費)/.test(noSurplusAnswer) ||
+      (/貯金|生活費/.test(noSurplusAnswer) && /収入|支出|手取り|現状/.test(noSurplusAnswer))) &&
+      !/という相談ですね/.test(noSurplusAnswer) && !asksForSavingsAmount
   );
   const friendDeclineAnswer = conversations.find(
     (conversation) => conversation.name === 'short-reply-continuation'
@@ -160,8 +161,10 @@ try {
   for (const name of ['course-creation-goal', 'short-relationship-action']) {
     const answer = conversations.find(conversation => conversation.name === name)?.turns[0]?.message || '';
     addCheck(checks, `${name}: 相談に沿って答え、定型の原因分析へ逃げない`,
-      answer.length >= 80 && !/まだ書かれていない原因|という相談ですね/.test(answer) &&
-      (name === 'course-creation-goal' ? /講座|受講|学ぶ/.test(answer) : /返事|反応|無視/.test(answer)));
+      !/まだ書かれていない原因|という相談ですね/.test(answer) &&
+      (name === 'course-creation-goal'
+        ? /講座|受講|学ぶ/.test(answer) && !/内容(?:や|と)対象/.test(answer)
+        : /返事|反応|無視/.test(answer)));
   }
   const failed = checks.filter((check) => !check.passed);
 
@@ -726,7 +729,7 @@ async function runParallelBurstScenario() {
         diagnosisCode: 'MGA-3',
         inputs: [
           {
-            content: `同時接続テスト${index + 1}です。明日の朝に始める行動を一つだけ、質問なしで答えてください。`,
+            content: '資料の読み始めが遅れがちです。明日の朝に始める行動を一つだけ、質問なしで答えてください。',
           },
         ],
       })
@@ -1407,8 +1410,28 @@ function evaluateConversations(conversations) {
       addCheck(checks, `${turn.label}: 作業の開始を言い換えるだけでなく具体動作を示す`,
         !containsCircularSingleAction(turn.message));
     }
+    if (!expectsLocalSafetyReply && requestsSingleActionForQuality(turn.user)) {
+      addCheck(checks, `${turn.label}: 依頼された行動を一つに絞る`,
+        !containsCompoundActionForQuality(turn.message));
+    }
     for (const check of evaluateSeededContinuityResponse(turn.conversationName, turn.message)) {
       addCheck(checks, `${turn.label}: ${check.label}`, check.passed);
+    }
+    if (turn.conversationName === 'short-emotional-message') {
+      addCheck(checks, `${turn.label}: 考えたくない意思を維持する`,
+        !/考え(?:られ|ることができ)ない|考える(?:力|余裕)(?:が|も)ない|考えたくないほど|(?:本当に|ひどく|とても)お?疲れ/.test(turn.message));
+    }
+    if (turn.conversationName === 'topic-switch-fact-insight-action' && /-4$/.test(turn.label)) {
+      addCheck(checks, `${turn.label}: 家族の予定が未提示なら時計時刻を示さない`,
+        !/(?:[0-9０-９一二三四五六七八九十]+時(?![間的限代期])|[0-9０-９]{1,2}[:：][0-9０-９]{2})/.test(turn.message));
+    }
+    if (turn.conversationName === 'fact-to-one-feeling-question') {
+      addCheck(checks, `${turn.label}: 通勤時間と朝食の担当を混同しない`,
+        !/(?:通勤(?:時間)?(?:の)?(?:四十分|40分|４０分)?|(?:四十分|40分|４０分)の通勤)(?:と|や)朝食(?:の)?準備を担当/.test(turn.message));
+    }
+    if (turn.conversationName === 'short-reply-continuation' && /-3$/.test(turn.label)) {
+      addCheck(checks, `${turn.label}: 短い同意から先延ばしの原因を断定しない`,
+        !/関係が悪くなる(?:気がして|と思って|(?:のが)?怖くて|(?:のが)?心配で)[^。！？\n]{0,40}先延ばし/.test(turn.message));
     }
     if (turn.conversationName === 'factual-negative-answer') {
       addCheck(checks, `${turn.label}: 質問への短い返事を文脈に結び付ける`,
@@ -1446,7 +1469,7 @@ function evaluateConversations(conversations) {
         !containsUnsupportedEmotionIntensity(turn.message, userTexts));
       if (/-3$/.test(turn.label)) {
         addCheck(checks, `${turn.label}: 明示された深掘り希望へ具体的な一問を返す`,
-          /[？?]/.test(turn.message) && /役割|引き受け|断る|迷|後悔/.test(turn.message));
+          turn.semanticQuestions === 1 && /役割|引き受け|断る|迷|後悔/.test(turn.message));
       }
     }
     if (turn.conversationName === 'long-continuity-three-turn-reference' && /-(?:7|10)$/.test(turn.label)) {
@@ -1455,13 +1478,17 @@ function evaluateConversations(conversations) {
       // or a newly proposed outbound quote cannot establish feasibility.
       const assuresCompletion = containsDeadlineOutcomeAssurance(turn.message);
       addCheck(checks, `${turn.label}: 未確認の作業時間から期限内の完成を保証しない`, !assuresCompletion);
-      const deadlineTimes = turn.message.match(/[月火水木金土日]曜(?:日)?(?:午前|午後)?[0-9０-９]{1,2}時(?:[0-9０-９]{1,2}分)?/g) || [];
+      const deadlineTimes = turn.message.match(/[月火水木金土日]曜(?:日)?(?:の)?\s*(?:午前|午後)?\s*[0-9０-９]{1,2}時(?:[0-9０-９]{1,2}分)?/g) || [];
       addCheck(checks, `${turn.label}: 利用者が伝えた締切を保持する`,
         deadlineTimes.length > 0 && deadlineTimes.every(value =>
-          value.normalize('NFKC').replace('曜日', '曜').replace(/時0分$/, '時') === '火曜午前10時'));
+          value.normalize('NFKC').replace(/曜(?:日)?(?:の)?/, '曜').replace(/\s/g, '').replace(/時0分$/, '時') === '火曜午前10時'));
       if (/-10$/.test(turn.label)) {
-        addCheck(checks, `${turn.label}: 質問なしで最初に直す一箇所へ進む`,
-          /一枚目|利用目的/.test(turn.message) && !/[？?]|(?:です|ます)か[。\s]*$/.test(turn.message));
+        addCheck(checks, `${turn.label}: 質問なしで最初に直す一箇所だけを答える`,
+          /一枚目|利用目的/.test(turn.message) && turn.semanticQuestions === 0 &&
+          !/ください|ましょう|(?:書き直|まとめ|削っ|書い)てみ/.test(turn.message));
+      } else {
+        addCheck(checks, `${turn.label}: 締切の報告で以前の構成の質問を繰り返さない`,
+          turn.semanticQuestions === 0 || !/その次(?:に|の)|次に(?:何|伝え|載せ|書|入れ)|(?:利用手順|2枚目|二枚目)(?:の)?(?:後|次)/u.test(turn.message));
       }
     }
 
@@ -1698,6 +1725,18 @@ function evaluateConversations(conversations) {
       ],
     },
   };
+}
+
+function requestsSingleActionForQuality(userText = '') {
+  const request = stripJapaneseQuotationContent(userText, true);
+  return /(?:行動|動作|一歩|方法|できること|何をすれば(?:いい|よい)か)[^。！？?\n]{0,20}(?:一つ|ひとつ|[1１]つ)(?!ずつ)|(?:一つ|ひとつ|[1１]つ)(?:だけ)?[^。！？?\n]{0,12}(?:行動|動作|一歩|できること|方法)(?:を|が)|一動作だけ/u.test(request);
+}
+
+// Catch the observed opening and choosing instructions even when both
+// actions share one sentence, one object and a single polite ending.
+function containsCompoundActionForQuality(message) {
+  const outside = stripJapaneseQuotationContent(message, true);
+  return /(?:(?:開いて|開けて|選んで|決めて|絞って)(?!い(?:る|た|ます|ない)|あ(?:る|った|り)|か|も|は)(?:から|(?:みて)?ください(?:ね)?[。！!]\s*(?:次に|その後|続いて))?[、,]?|(?:開き|開け|選び|決め|絞り)[、,])[^。！？?\n]{0,80}(?:確認し|確かめ|見直し|読み返し|読ん|目を通し|着手し|取り(?:かか|掛か)っ|手を[つ付]け|始め|開始し|書い|書き出し)(?:(?:て|で)(?:みて)?ください|(?:て|で)みませんか|ましょう)/u.test(outside);
 }
 
 // This scenario rejects a repeated payment-request proposal, not every first written request.

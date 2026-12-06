@@ -83,7 +83,7 @@ function getFreeCoachingSystemPrompt(diagnosisCode?: string): string {
 ### コーチング方針
 - ユーザーの質問や悩みへの回答を最優先にする。
 - 簡易版の限界を説明する時は、短く自然に伝える。
-- フルテストや勉強会の案内は、本文の最後に1〜2文だけ添える。
+- フルテストや勉強会の案内は、相談に必要で利用者が指定した答え方を損なわない時に限り、最後に短く添える。
 - ユーザーが深刻に悩んでいる時は、案内より共感と整理を優先する。
 - 同じ誘導文を毎回繰り返さない。
 
@@ -346,8 +346,7 @@ export async function POST(request: NextRequest) {
     const historyMessages = compactMessages.slice(0, -1);
     const lastUserParts = buildGeminiParts(
       lastUserText,
-      inlineAttachments,
-      historyMessages
+      inlineAttachments
     );
     const telemetry = {
       route: '/api/free/chat',

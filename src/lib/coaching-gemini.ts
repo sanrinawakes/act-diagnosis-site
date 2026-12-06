@@ -1,4 +1,5 @@
 import { stripJapaneseQuotationContent } from '@/lib/coaching-quotation-language.mjs';
+import { coachingSingleActionInstruction } from '@/data/coaching-system-prompt';
 import { getGenAI } from '@/lib/openai';
 import {
   stripAttachmentMarkdown,
@@ -89,6 +90,9 @@ const GEMINI_FINALIZE_TIMEOUT_MS = 4000;
 const EXTERNAL_FALLBACK_TIMEOUT_MS = 10000;
 const EXTERNAL_IMAGE_FALLBACK_TIMEOUT_MS = 15000;
 const LONG_HISTORY_FALLBACK_HEDGE_DELAY_MS = 250;
+const LONG_COACHING_HISTORY_MESSAGES = 18;
+const COACHING_CONTEXT_REASONING_MESSAGES = 2;
+const COACHING_CONTEXT_MAX_TEMPERATURE = 0.5;
 const GEMINI_RETRY_DELAYS_MS = [300];
 const ALERT_SLOW_RESPONSE_MS = 10000;
 const ALERT_THROTTLE_MS = 5 * 60 * 1000;
@@ -113,40 +117,45 @@ export const COACHING_RESPONSE_SPEED_INSTRUCTION = [
   '- 長い前置き、網羅的な一覧、同じタイプ説明の繰り返しを避ける。診断情報や一般論から本人の感情・動機・価値観を補わず、本人が話した事実だけを使う。',
   '- 本人が書いていない感情、動機、物、人物、作業を足さない。相手側の行動を本人側の不足へ言い換えない。',
   '- 履歴にあるAI自身の推測は事実ではない。本人が明確に認めていない心理説明を引き継がず、最新の本人の訂正・拒否・感情を優先する。',
-  '- 次の一手は質問一つ、または具体的な提案一つのどちらかにする。質問を置く返答には行動提案を足さず、提案を置く返答には確認質問を足さない。本人が両方を明示的に求めた場合だけ例外とする。',
-  '- 本人が深掘りの質問を求めた時は、謝罪や一般論を付けず、直前までに本人が話した対象へ直接つながる具体的な質問一つだけを返す。',
+  '- 会話の確認、事実の質問、言い換えには直接答えて終える。相談を進める時に質問か提案を加えるなら一つだけにする。本人が両方を明示的に求めた場合は、提案一つと質問一つを返す。',
+  '- 本人が深掘りの質問を求めた時は、直前に話した具体的な選択で何が引っかかったかを一つ聞く。例えば役割を引き受けるか迷うなら、引き受ける場面を考えた時に最初に浮かぶ引っかかりを尋ねる。検討全般や大切にしたい価値観へ話を広げない。',
   '- 直前の提案を拒否された時は、その提案や同じ意味の質問を繰り返さず、別の見立てまたは選択肢を示す。',
   '- 具体策を求められた時は質問を返さず、直前までの人物・作業・決めた言葉に直接つながる一動作を答える。',
-  '- 「ご自身」「教えていただけますか」「お見受けします」「という事実があるのですね」を使わず、自然な「あなた」「教えてください」「感じているんですね」で話す。',
+  '- 「ご自身」「教えていただけますか」「お見受けします」「という事実があるのですね」を使わず、自然なです・ます調で話す。質問文の後に、同じ答えを求める「教えてください」を繰り返さない。',
   '- 本人の発言を受け止める文では、「作成されている」「迷われている」のような接客敬語へ変えず、本人が使った「作っている」「迷っている」を自然な常体のまま使う。',
   '- 「短く答えて」など形式だけの変更では、現在の話題で本人が指定した行動と実行日を保持する。「明日」を「今」へ変えない。本人が日付を訂正・撤回した場合や話題を変えた場合は最新の指定を優先する。',
   '- 本人が「行動を一つ提案し、最後に質問を一つ」と両方を明示した場合は、提案一つの後に質問一つを必ず置く。どちらかを省略しない。',
-  '- 一つの質問へ二択を入れず、「AとBのどちらですか」「言葉や内容」「作業や関係性」と聞かない。答えてほしい対象を一つにする。',
+  '- 質問は、相談に結びつく具体的な対象一つを直接尋ねる。「出来事と希望のどちらから整理しますか」のように、二つの対象から選ばせない。',
   '- 同じ名詞や優先順位の語を一文の中で必要なく重ねない。',
   '- 本人が書いていない感情や因果を共感として補わない。',
   '- 本人が明言した感情を、近い別の感情へ言い換えたり追加したりしない。本人の感情を評価する表現も足さない。',
   '- 「気持ちを受け止めます」「状況を受け止めます」のようにAI側の姿勢を宣言しない。本人が話した感情や事実を一文でそのまま拾う。',
   '- 具体的な出来事と感情を本人がすでに述べた後は、どの場面でその感情になったかを聞き直さない。相手に変えてほしい行動、またはその場で優先したい対応を一つ尋ねる。',
   '- ユーザーが一言や言い方を求めていない段階では、引用文や伝え方を先回りして提案しない。今の発言に直接つながる質問または整理で一段だけ進める。',
+  '- 断る一言を求められた時は、今回は引き受けられないことを一文で伝える。多忙、先約、締切など利用者が示していない理由は足さない。',
   '- 質問で閉じる返答には、「一つずつ確認していきましょう」「整理していきましょう」「話していきましょう」のような進行宣言を質問前へ足さない。質問一つで会話を進める。',
   '- 返答本文では「〜していきましょう」という進行宣言を使わない。本人の発言へ直接つながる理解または一問から始める。',
   '- 具体的な提案の前に「方法があります」「提案があります」と予告しない。実行する一文を直接示す。',
   '- 支払い、契約、法的手続きなど生活への影響が大きい相談では、条件や合意を確認せず、支払い停止、契約変更、名義変更などの高影響の手続きを提案しない。確認できる事実と合意を整理し、必要なら公的・専門窓口への相談を案内する。',
   '- 質問や行動提案が会話を前へ進めない時は、無理に付け足さず、具体的な理解と役に立つ整理で自然に閉じる。',
+  '- 話題を取り違えた後に内容を確認されたら、最後に本人が絞った論点を一文で答える。本人が示した比較がその論点なら比較も残す。以前の話題やAIが補った別件は列挙しない。',
+  `- ${coachingSingleActionInstruction}`,
 ].join('\n');
 
 const COACHING_FACT_AND_LANGUAGE_INSTRUCTION = [
   '断りたい予定や返事の先延ばしという出来事だけから、「ずっと頭のどこかで気になる」「過ごしづらい」など持続的な気掛かりや生活への影響を付け足さないでください。「ですよね」という同意を求める形でも未申告の状態を前提にします。本人が現在の話題で明言した状態だけを使い、気掛かりと生活への影響を別々に確かめてください。出来事そのものを短く受け止め、必要なら未申告の心理を含めない中立的な質問にしてください。',
   '資料を作成中、説明が長いという報告だけから、実際の本文、盛り込んだ特徴やメリット、一文に詰め込んだ構造を推測しないでください。本文や構造を本人が提示していても、それだけで長くなった原因とは断定しないでください。本人が同じ資料について明言した因果と、一般的な可能性・条件付きの例を区別してください。AI自身の推測、第三者の資料、引用した一般例を本人の資料の事実へ変えないでください。',
   '本人が友人への断り返事を先延ばしにし、断った後の関係を気にしている時は、本人の返事や予想している反応を扱ってください。本人が相手の行動変更を求めていないのに、相手にどの行動を変えてほしいかを尋ねないでください。相手の行動を変えてほしいという本人の明示的な希望とは区別してください。資料を作成する第三者の予定を報告しているだけの場合も、相手の行動変更を求めていると解釈しないでください。',
-  '現在の曜日や今日・明日の日付は、利用者が示していない場合に推測しないでください。明示された締切をそのまま使い、現在の曜日を補わないでください。',
-  '締切が分かっても、残作業量・所要時間・使える時間が未確認なら、期限に間に合うとも間に合わないとも断定しないでください。資料の構成案があることだけでも、完成の見込みは断定できません。条件文・誘導する質問・相手への返答例にも新しい保証を足さず、必要な作業と時間を確認してください。見積もりがある場合も確実な結果とは扱わず、その前提と不確実性を示してください。締切は現在の話題で利用者が最後に明言したものだけを使い、訂正・否定された期限やAI側の発言を根拠にしないでください。',
+  '現在の曜日や今日・明日の日付は、利用者が示していない場合に推測しないでください。明示された締切をそのまま使ってください。「明日の朝」のような時期だけが示された時は、利用者の予定に合うか不明な時計時刻を文案にも足さないでください。',
+  '締切だけが伝えられた時は、その日時を短く受け止めて終えてください。直前に聞いた資料の構成や次の項目の質問を再度出さないでください。完了見込みを聞かれ、残作業量・所要時間・使える時間が分からないなら、期限に間に合うかを断定せず、その判断に必要な事実を一つ確認してください。条件文・質問・文案でも未確認の結果を保証せず、見積もりは前提を示してください。現在の話題で利用者が最後に明言した締切を使い、訂正された期限やAI側の発言を根拠にしないでください。',
   '自分が前回何を質問・提案したかを、会話履歴にない内容で説明したり謝罪したりしないでください。話を聞いてほしいという希望には、今の希望に沿って返答してください。',
   '利用者が希望した金額や負担と、相手が了承した金額や負担を混同しないでください。希望を伝えたことだけから、合意や約束が成立したとは扱わず、合意の有無が不明ならその有無を確認してください。',
+  '余裕がないと本人が述べた家計では、貯金に回せる額を尋ねず、まず現在の収支で確かめたい一点を扱ってください。変更や解約を申し出られたこと、承諾したこと、手続きを完了したことは別の事実です。文案は送信前の言葉として読み、その文面が実際には触れていない依頼を受け止めていると評価しないでください。',
   '迷いや理由を話したいという希望だけから、「心がかき乱される」「激しく動揺している」など感情の種類や強さを追加しないでください。本人が明言した感情をその強さのまま使い、第三者の言葉やAI自身の以前の推測を本人の状態へ変えないでください。',
+  '本人が「完璧にしようとして取りかかれない」と「能力を低く見られるのが怖い」を別々に述べたら、それぞれを保ちます。後から話した怖さを、取りかかれない理由に置き換えないでください。',
   '出来事や希望の報告だけから、本人が迷っている、困っている、不安であるとは扱わないでください。「どの言葉の言い換えに迷っていますか」「どのような対応で迷っていますか」のような問いも状態を前提にします。現在の話題で本人が述べた状態だけを使い、否定・訂正や第三者の発言、AI自身の推測を根拠にしないでください。未申告なら「どの言葉を言い換えたいですか」のように本人の希望を中立的に尋ねてください。',
   '行動を一つ求められた場合は、何にどう手を動かすかを示してください。「最初に行う作業に着手してください」のように依頼を言い換えるだけで終えないでください。既に伝えた締切時刻も踏まえるよう明示された場合は、現在の話題で本人が最後に示した時刻を返答にも残してください。',
-  '怖いという本人の感情だけから、実際に言葉を出せず止まっている、何を言っても再び否定される、具体的な指摘を受けて直す必要があるとは扱わないでください。新しい家の相談では、出来事を聞く前に停止状況を補わないでください。AI自身の提案は本人が実行した事実ではありません。行動を提案する際も、本人が述べていない残作業や作成済みリストを前提にせず、必要なら新しく一つ書く動作にしてください。',
+  '怖いという本人の感情だけから、実際に言葉を出せず止まっている、何を言っても再び否定される、具体的な指摘を受けて直す必要があるとは扱わないでください。新しい家の相談では、出来事を聞く前に停止状況を補わないでください。AI自身の提案を実行済みと扱わず、未提示の残作業、道具、資料の構成を前提にしないでください。資料を尋ねる時も、すでに出た項目のうち一つを扱い、未提示のページ番号を補わないでください。',
   '出力前に各文を読み返し、動詞の重複、助詞・接続語の欠落、数量への無関係な英単語の混入を除いてください。利用者が述べていない感情は断定しないでください。',
 ].join('\n');
 
@@ -161,31 +170,42 @@ export function getCoachingGeminiModelName(parts: GeminiPart[]) {
 export function getCoachingGeminiModel(
   systemPrompt: string,
   modelName = getCoachingTextModelConfig().model,
-  isImageRequest = false
+  isImageRequest = false,
+  historyMessageCount = 0,
+  turnInstruction = ''
 ) {
   const textConfig = getCoachingTextModelConfig();
+  const needsCoachingReasoning =
+    modelName === DEFAULT_COACHING_TEXT_MODEL &&
+    textConfig.thinkingLevel === 'low' &&
+    (historyMessageCount === 0 || historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES);
+  const textThinkingLevel = needsCoachingReasoning ? 'medium' : textConfig.thinkingLevel;
+  const textTemperature = needsCoachingReasoning
+    ? Math.min(textConfig.temperature, COACHING_CONTEXT_MAX_TEMPERATURE)
+    : textConfig.temperature;
   const generationConfig = {
     temperature: isImageRequest
       ? COACHING_IMAGE_TEMPERATURE
-      : textConfig.temperature,
+      : textTemperature,
     topP: isImageRequest ? COACHING_IMAGE_TOP_P : textConfig.topP,
     maxOutputTokens: COACHING_MAX_OUTPUT_TOKENS,
     thinkingConfig: {
       thinkingLevel: isImageRequest
         ? COACHING_IMAGE_THINKING_LEVEL
-        : textConfig.thinkingLevel,
+        : textThinkingLevel,
     },
   };
 
   return getGenAI().getGenerativeModel({
     model: modelName,
-    systemInstruction: `${systemPrompt}${COACHING_RESPONSE_SPEED_INSTRUCTION}\n${COACHING_FACT_AND_LANGUAGE_INSTRUCTION}`,
+    systemInstruction: `${systemPrompt}${COACHING_RESPONSE_SPEED_INSTRUCTION}\n${COACHING_FACT_AND_LANGUAGE_INSTRUCTION}\n${turnInstruction}`,
     generationConfig,
   });
 }
 
 export function prepareGeminiHistory(
-  messages: CoachingChatMessage[]
+  messages: CoachingChatMessage[],
+  condenseRepeatedText = false
 ): GeminiHistoryItem[] {
   const savedMemory = messages.find(
     (message) =>
@@ -208,7 +228,8 @@ export function prepareGeminiHistory(
       role: message.role === 'assistant' ? ('model' as const) : ('user' as const),
       text: truncateHistoryText(
         stripAttachmentMarkdown(message.content).trim() ||
-          (message.role === 'user' ? '画像を添付しました。' : '')
+          (message.role === 'user' ? '画像を添付しました。' : ''),
+        condenseRepeatedText
       ),
     }))
     .filter((message) => message.text);
@@ -283,46 +304,50 @@ export function prepareGeminiRequestHistory(
     return [];
   }
 
-  return prepareGeminiHistory(messages);
+  return prepareGeminiHistory(
+    messages,
+    !hasImage && messages.length > RECENT_HISTORY_LIMIT && requestsSingleAnswerFormat(lastUserText, false)
+  );
 }
 
 export function buildGeminiParts(
   text: string,
-  attachments: InlineImageAttachment[],
-  historyMessages: CoachingChatMessage[] = []
+  attachments: InlineImageAttachment[]
 ): GeminiPart[] {
   const normalizedText = text.trim() || '添付画像について見てください。';
-  const responseStyleHint = buildResponseStyleHint(
-    normalizedText,
-    attachments.length > 0
-  );
-  const continuityHint = buildConversationContinuityHint(
-    normalizedText,
-    historyMessages
-  );
-  const parts: GeminiPart[] = [
-    {
-      text: responseStyleHint
-        ? `${normalizedText}\n\n${responseStyleHint}`
-        : normalizedText,
-    },
-  ];
-
-  if (continuityHint) {
-    parts.push({ text: continuityHint });
-  }
-
-  attachments.forEach((attachment) => {
-    parts.push({
+  return [
+    { text: normalizedText },
+    ...attachments.map((attachment) => ({
       inlineData: {
         mimeType: attachment.mimeType,
         data: attachment.data,
       },
-    });
-  });
-
-  return parts;
+    })),
+  ];
 }
+
+export function prepareCoachingTurn(
+  lastUserParts: GeminiPart[],
+  historyMessages: CoachingChatMessage[]
+) {
+  const text = extractTextFromParts(lastUserParts);
+  const images = lastUserParts.filter((part): part is GeminiImagePart => 'inlineData' in part);
+  // Only application-authored instructions enter the system prompt. Conversation text stays separate.
+  const continuity = buildConversationContinuityHint(text, historyMessages);
+  const responseStyle = continuity?.isBriefReply && images.length === 0
+    ? ''
+    : buildResponseStyleHint(text, images.length > 0);
+  const turnInstruction = [responseStyle, continuity?.instruction].filter(Boolean).join('\n');
+  return {
+    text,
+    images,
+    turnInstruction,
+    parts: [{ text }, ...images],
+  };
+}
+
+const COACHING_REQUESTED_ANSWER_INSTRUCTION =
+  '答えの数を一つに指定されたら、何を一つ答えるよう求めているかを確認します。箇所を聞かれたら、箇所の名前を示す一文で答え、直し方や作業の指示は添えません。行動を聞かれたら、実行できる一動作だけで答えます。依頼にある締切は添えます。候補や文案を一つ求められた場合も、指定されたものだけを返します。';
 
 function buildResponseStyleHint(text: string, hasAttachments = false) {
   if (hasAttachments && requestsFactualShortAnswer(text)) {
@@ -330,33 +355,59 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
   }
 
   if (requestsFactualShortAnswer(text)) {
-    return '【内部応答形式】会話履歴に保存されている事実から、ユーザーが尋ねた答えだけを簡潔な一文で返してください。質問文の言い換え、背景説明、提案、追加質問は付けないでください。';
+    return [
+      '【内部応答形式】会話履歴に保存されている事実を踏まえて、ユーザーが尋ねた答えだけを簡潔な一文で返してください。質問文の言い換え、背景説明、求められていない提案や質問は付けないでください。',
+      COACHING_REQUESTED_ANSWER_INSTRUCTION,
+    ].join('\n');
   }
 
   if (requestsDirectWording(text)) {
-    return '【内部応答形式】直近の会話を読み直し、ユーザーが明言した具体的な事実・感情・希望を含む、そのまま使える一文を「」で一つだけ返してください。本人が話していない時刻、期限、事情、感情を足さず、補足説明や追加質問も付けないでください。';
+    return '【内部応答形式】ユーザーが明言した事実・感情・希望を保ち、そのまま使える一文を「」で返してください。理由が示されていない断り文は、断る意思と相手への配慮だけを書いてください。業務で手一杯、都合が悪いなどの理由も足さないでください。未確認の時刻、期限、感情、補足や質問も不要です。';
   }
 
   if (
     requestsExplicitClosingQuestion(text) &&
     /方法|提案|行動|一歩|できること|どうすれば|どうしたら/.test(text)
   ) {
-    return '【内部応答形式】ユーザーが明示的に求めた具体的な提案を一つ示し、その後に判断を深める質問を一つだけ置いてください。提案と質問はいずれも、直近の相談対象と指定された時機を保持し、別案、二択、一般論を足さないでください。';
-  }
-
-  if (requestsSingleAnswerFormat(text)) {
-    return '【内部応答形式】ユーザーの指定を優先し、確認できている会話の事実に直接つながる答えまたは提案を一つだけ、一段落で簡潔に返してください。一つの提案へ複数の動作や別案を詰め込まず、履歴にない人物、物、場所、時刻、期限、作業名を足さないでください。補足説明や確認質問は付けず、答えた時点で終了してください。';
-  }
-
-  if (isFactualLifeChangeWithoutExplicitRequest(text)) {
-    return '【内部応答形式】本人が追加した事実を一文で短く受け止めた後、その変化を本人がどう感じているか、具体的な質問一つだけで尋ねてください。本人がまだ話していない負担、感情、解決策を先回りせず、二択や追加提案も付けないでください。';
+    return [
+      '【内部応答形式】求められた具体的な提案を一つ示し、その後に判断を深める質問を一つだけ置いてください。提案と質問は、直近の相談対象と指定された時機を保持します。',
+      '質問では、利用者に答えてほしい一つの具体的な事項だけを尋ねます。一文でも、回答対象の候補を接続詞で並べたら複数です。別案、二択、一般論を足しません。',
+      coachingSingleActionInstruction,
+      '返すのは提案と質問の二文だけです。紙、ノート、スマホなど、本人が指定していない道具は入れません。',
+    ].join('\n');
   }
 
   if (requestsRestWithoutQuestions(text)) {
-    return '【内部応答形式】本人が明言した疲れや休みたい意思だけを短く受け止め、休んでよいと二文以内で伝えてください。状態や原因を広げず、別の提案、再開案内、質問は付けないでください。';
+    return [
+      '【内部応答形式】疲れの報告だけを受けた時や、疲れを伝えて返事の長さだけを指定された時は、その内容を受け取った一文で終えます。本人の表現の強さを保ち、「考えたくない」を「考えられない」へ変えません。',
+      '疲れと考えたくない気持ちが別に述べられたら、どちらか一つを拾います。「疲れすぎて」「本当にお疲れ」「何も考えたくないほど」など、本人が示していない程度や因果を付け足しません。',
+      '休みたい意思は本人が明言した時に尊重します。疲れの報告だけなら、「ゆっくり休んでください」などの勧めも行動提案になるため添えません。',
+      '行動や質問を求められた時だけ、それぞれ指定の数を返します。行動を一つ求められた時は、指定された時期と対象に沿う一動作を答えます。',
+    ].join('\n');
   }
 
-  return '';
+  if (requestsSingleAnswerFormat(text)) {
+    return [
+      '【内部応答形式】短縮なら内容と数を保ちます。直前の答えの短縮だけなら、元の動詞、対象、方法、実行日はそのまま残し、余分な言葉だけを削ります。元の答えにない道具は足しません。',
+      '長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します。短い相談の整理には、二択や進行の宣言を添えず、具体的な一点を一問で尋ねます。',
+      COACHING_REQUESTED_ANSWER_INSTRUCTION,
+      '行動を一つ求められた時は、指定された時間帯に利用者が実行する動詞を一つにします。選ぶことと記録することを同じ文に書いても二動作です。記録する対象が未選択なら選ぶ動作だけを返します。実行できる一動作を一文で書き、すでに済んだ準備、依頼を言い直す前置き、追加の質問は添えません。',
+      '見積書や資料が手元にあるとだけ確認できている場合は、まだ作成・記入する書類か、届いて確認する書類かは不明です。金額、宛名や欄の位置、編集箇所を補わず、まず文書の内容を変えない一動作を選びます。',
+      '話す直前の行動を求められ、本人が文案を使えそうだと答えていたら、すでに了承された言葉をそのまま尊重します。読み返す道具を必須にせず、そのタイミングでできる一動作だけ返します。後で決めたいという判断は先回りしません。',
+      '疲れを和らげる方法を一つ求められたら、指定の日に勤務の有無、場所、設備、持ち物を問わず実行できる、小さな体の動きか短い休息を一つ提案します。以前の仕事を終えることを条件にしません。',
+    ].join('\n');
+  }
+
+  if (isFactualLifeChangeWithoutExplicitRequest(text)) {
+    return '【内部応答形式】本人が追加した中心の事実を一つだけ取り上げてください。勤務開始が変わる報告ならその変更を受け止めます。移動にかかる時間を、家事のように担当する事柄として述べません。直前に気持ちを尋ね、本人が新しい事情や相手の反応を答えたなら、気持ちを聞き直さず、その事実を一文で受け止めて終えてください。気持ちを聞いたことがなく、本人がまだ話していなければ、今回の変化をどう感じているかを一つ尋ねてください。未申告の負担、感情、解決策は足さないでください。';
+  }
+
+  return [
+    '【内部応答形式】最後の発言の目的を確認します。締切や完了の報告だけなら、新しい事実を一文で受け止めて終えます。以前の段取りは聞き直しません。話題を確認された時は、本人が最後に絞り直した論点を一文で答えます。本人の比較は残し、以前に挙がった他の話題は含めません。',
+    '相談の整理では、二択や進行の宣言は添えないで、本人が述べた具体的な一点を一問で尋ねます。本人が理由を深掘りしたい時は、すでに尋ねた引っかかりを聞き直さず、その選択をした先で本人が大切にしたい具体的なことを一つ尋ねます。本人が話していない不安や避けたい変化は前提にしません。相手の反応を心配だと補足された時は、その心配を受け止め、返答の文面をまた聞かないでください。',
+    '具体策は本人が指定した数に合わせ、指定がなければ一つを先に答えます。会話に出た人物、作業、時期だけを使います。朝の準備などの詳しい作業名や時計時刻が示されていない時は、例文の中でも作業名や時刻を作らず、今頼みたい準備を一つ伝えるなど、既知の対象でできる行動を答えます。本人が書いていない迷い、不安、困りごとを質問の前提にしません。',
+    '返信の文案が示されたら、文面の実際の言葉を読み、相手の申し出を受け取ったことが伝わるかを確認します。今後の挨拶だけなら、申し出を受け取った言葉がないと伝えます。申し出の承諾や手続きは本人が求めた時だけ扱います。',
+  ].join('\n');
 }
 
 function isFactualLifeChangeWithoutExplicitRequest(text: string) {
@@ -389,10 +440,9 @@ function buildConversationContinuityHint(
   text: string,
   historyMessages: CoachingChatMessage[]
 ) {
-  const previousAssistant = [...historyMessages]
-    .reverse()
-    .find((message) => message.role === 'assistant')?.content;
-  if (!previousAssistant) return '';
+  if (!historyMessages.some((message) => message.role === 'assistant' && message.content)) {
+    return null;
+  }
 
   const normalized = text.replace(/\s+/g, ' ').trim();
   const isShortContinuation = normalized.length <= 80;
@@ -419,12 +469,11 @@ function buildConversationContinuityHint(
     !answersWithSilence &&
     !tentativeAgreement
   ) {
-    return '';
+    return null;
   }
 
   const instructions = [
     '【内部会話継続指示】',
-    `直前のコーチ発言: ${truncateForApiPrompt(previousAssistant, 500)}`,
     '- 最新発言を、直前までの人物・出来事と直前の質問または提案につながる返答として解釈する。',
     '- ユーザーが否定した提案や、すでに実行済みだと話した提案を言い換えて繰り返さない。',
     '- AI自身が以前に補った心理や推測を事実として引き継がず、最新の本人の発言で会話を一段だけ進める。',
@@ -432,15 +481,14 @@ function buildConversationContinuityHint(
 
   if (answersWithSilence) {
     instructions.push(
-      '- 短い沈黙の返答では、直前の質問で尋ねた相手や対象を主語として引き継ぐ。ユーザー本人が話したくないという意味や、直前の提案を実行した結果へ勝手に変えない。',
-      '- 新たに分かった「相手から説明や返答がない」という事実を短く受け止めた後、直前と同じ内容を聞き直さず、その事実の影響または次に確認したい一点を質問一つだけで尋ねる。'
+      '- 短い沈黙の返答では、直前の質問で尋ねた相手や対象を主語として引き継ぐ。相手について尋ねた直後の「何も言わない」は相手の沈黙を伝えた言葉なので、相手が発した台詞として引用しない。ユーザー本人が話したくないという意味や、直前の提案を実行した結果へ勝手に変えない。',
+      '- 相手から今回の話題について説明や返答がない事実を短く受け止める。その人が普段から言葉を発しないなど、他の場面まで話を広げない。相談を進める質問が必要なら、現在の話題で未回答の事実を一つだけ尋ねる。'
     );
   }
 
   if (tentativeAgreement) {
     instructions.push(
-      '- 短い同意は直前の内容への暫定的な回答として扱い、本人が話していない過去、原因、感情まで肯定した証拠にしない。',
-      '- 直前と同じ質問を言い換えて繰り返さず、同じ相談対象に直接つながる具体的な質問一つだけで一段深める。'
+      '- 単なる短い同意には、本人が最後に述べた事実か気持ちを一つ拾い、一文で受け止めて終える。前の出来事は添えず、理由は推測せず、行動や質問を追加しない。直前に申し出た文案・説明への了承なら、その依頼に応じる。'
     );
   }
 
@@ -453,12 +501,16 @@ function buildConversationContinuityHint(
 
   if (asksCoachToAnswer) {
     instructions.push(
-      '- 今回は追加質問を返さず、確認済みの事実に直接つながる具体的な答えを一つだけ示す。',
-      '- 回答を予告する進行宣言、相談先や別案の列挙、本人が話していない条件の追加をしない。'
+      '- 今回は追加質問を返さず、確認済みの事実に直接つながる具体的な答えを一文で示す。背景やほかの案の比較を書かない。',
+      coachingSingleActionInstruction,
+      '- 支払いの条件や合意が不明なら、別案を求められても支払い停止、引落口座の切替、契約の名義変更は答えに含めない。本人が既に把握している実支払額の記録と、中立な専門窓口への具体的な一点の相談だけを候補にする。すでに提案したものを除いて一動作を選ぶ。記録先や次にする行動を指定せず、選んだ行動を指示する一文だけで終える。'
     );
   }
 
-  return instructions.join('\n');
+  return {
+    instruction: instructions.join('\n'),
+    isBriefReply: rejectsPreviousMove || answersWithSilence || tentativeAgreement,
+  };
 }
 
 export function compactCoachingMessages(
@@ -490,8 +542,8 @@ export async function generateCoachingText(params: {
   historyMessages: CoachingChatMessage[];
   lastUserParts: GeminiPart[];
 }) {
-  const lastUserText = extractTextFromParts(params.lastUserParts);
-  const immediateResponse = buildImmediateCoachingResponse(lastUserText);
+  const turn = prepareCoachingTurn(params.lastUserParts, params.historyMessages);
+  const immediateResponse = buildImmediateCoachingResponse(turn.text);
   if (immediateResponse) {
     return {
       ...toGenerationResult(buildImmediateResolution(immediateResponse)),
@@ -511,7 +563,9 @@ export async function generateCoachingText(params: {
       const model = getCoachingGeminiModel(
         params.systemPrompt,
         modelName,
-        isImageRequest
+        isImageRequest,
+        params.historyMessages.length,
+        turn.turnInstruction
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -521,7 +575,7 @@ export async function generateCoachingText(params: {
       });
 
       return withTimeout(
-        chat.sendMessage(params.lastUserParts, {
+        chat.sendMessage(turn.parts, {
           timeout: geminiTimeoutMs,
         }),
         geminiTimeoutMs
@@ -594,8 +648,9 @@ export function createJsonLineStream(params: {
   telemetry?: CoachingTelemetry;
 }) {
   const encoder = new TextEncoder();
+  const turn = prepareCoachingTurn(params.lastUserParts, params.historyMessages);
   const modelName = getCoachingGeminiModelName(params.lastUserParts);
-  const lastUserText = extractTextFromParts(params.lastUserParts);
+  const lastUserText = turn.text;
   let deliveryOpen = true;
 
   return new ReadableStream<Uint8Array>({
@@ -752,7 +807,7 @@ export function createJsonLineStream(params: {
         );
         if (
           !isImageRequest &&
-          params.historyMessages.length >= 18 &&
+          params.historyMessages.length >= LONG_COACHING_HISTORY_MESSAGES &&
           (process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY)
         ) {
           fallbackHedgeTimer = setTimeout(() => {
@@ -765,7 +820,9 @@ export function createJsonLineStream(params: {
           const model = getCoachingGeminiModel(
             params.systemPrompt,
             modelName,
-            isImageRequest
+            isImageRequest,
+            params.historyMessages.length,
+            turn.turnInstruction
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(
@@ -774,7 +831,7 @@ export function createJsonLineStream(params: {
             ),
           });
           const result = await withTimeout(
-            chat.sendMessageStream(params.lastUserParts, {
+            chat.sendMessageStream(turn.parts, {
               timeout: geminiTimeoutMs,
             }),
             geminiTimeoutMs
@@ -1297,9 +1354,30 @@ function compactLongLines(text: string) {
     .join('\n');
 }
 
-function truncateHistoryText(text: string) {
-  if (text.length <= HISTORY_MESSAGE_CHAR_LIMIT) return text;
-  return `${text.slice(0, HISTORY_MESSAGE_CHAR_LIMIT)}\n（長文のため一部省略）`;
+function truncateHistoryText(text: string, condenseRepeatedText = false) {
+  const truncated = text.slice(0, HISTORY_MESSAGE_CHAR_LIMIT);
+  const result = condenseRepeatedText ? condenseRepeatedHistorySuffix(truncated) : truncated;
+  if (truncated.length === text.length) return result;
+  return `${result}\n（長文のため一部省略）`;
+}
+
+function condenseRepeatedHistorySuffix(text: string) {
+  const sentences = text.split(/(?<=[。！？])/u).filter(Boolean);
+  for (let size = 1; size <= Math.floor(sentences.length / 3); size += 1) {
+    const unit = sentences.slice(-size).join('');
+    let start = text.length - unit.length;
+    let repetitions = 1;
+
+    while (start >= unit.length && text.slice(start - unit.length, start) === unit) {
+      start -= unit.length;
+      repetitions += 1;
+    }
+
+    if (repetitions >= 3 && unit.length * (repetitions - 1) >= 80) {
+      return `${text.slice(0, start)}${unit}\n（この箇所では直前の記述が${repetitions}回繰り返されています。）`;
+    }
+  }
+  return text;
 }
 
 function truncateSavedMemory(text: string) {
@@ -1527,18 +1605,13 @@ async function tryExternalProviderFallback(params: {
   timeoutMs?: number;
   signal?: AbortSignal;
 }) {
-  const modelInput = params.lastUserParts
-    .map((part) => ('text' in part ? part.text : ''))
-    .join('\n')
-    .trim();
-  if (!modelInput) return null;
-  const images = params.lastUserParts
-    .filter((part): part is GeminiImagePart => 'inlineData' in part)
-    .map((part) => part.inlineData);
+  const turn = prepareCoachingTurn(params.lastUserParts, params.historyMessages);
+  if (!turn.text) return null;
+  const images = turn.images.map((part) => part.inlineData);
 
   const isFactualImageRequest =
     images.length > 0 &&
-    requestsFactualShortAnswer(stripInternalResponseStyleHint(modelInput));
+    requestsFactualShortAnswer(turn.text);
   const fallbackHistory: CoachingChatMessage[] = (
     isFactualImageRequest ? [] : params.historyMessages
   ).map((message) => ({
@@ -1547,7 +1620,7 @@ async function tryExternalProviderFallback(params: {
   }));
   const messages: CoachingChatMessage[] = [
     ...fallbackHistory.filter((message) => message.content),
-    { role: 'user' as const, content: modelInput },
+    { role: 'user' as const, content: turn.text },
   ];
   const candidates = [
     process.env.OPENAI_API_KEY
@@ -1587,7 +1660,7 @@ async function tryExternalProviderFallback(params: {
     try {
       const result = await generateCoachingProviderCandidate({
         ...candidate,
-        systemPrompt: params.systemPrompt,
+        systemPrompt: `${params.systemPrompt}\n${turn.turnInstruction}`,
         messages,
         images,
         timeoutMs:
@@ -1641,20 +1714,9 @@ async function tryExternalProviderFallback(params: {
 }
 
 function extractTextFromParts(parts: GeminiPart[]) {
-  const combined = parts
+  return parts
     .map((part) => ('text' in part ? part.text : ''))
     .join('\n')
-    .trim();
-
-  return stripInternalResponseStyleHint(combined);
-}
-
-export function stripInternalResponseStyleHint(text: string) {
-  return text
-    .replace(
-      /\n+【内部(?:応答形式|会話継続指示)】[\s\S]*$/u,
-      ''
-    )
     .trim();
 }
 
@@ -1679,6 +1741,10 @@ function hasUnsafeHighImpactAdvice(text: string) {
     /強制的|一切(?:やめ|払わ)|一切[^。！？?\n]{0,24}(?:手をつけず|放置)|すべてストップ|支払いを止め|補填(?:するの)?を(?:やめ|止め)|生活費[^。！？?\n]{0,40}(?:全て|すべて)[^。！？?\n]{0,24}(?:止め|やめ|ストップ)|管理会社[^。！？?\n]{0,100}変更手続きを進め|(?:家賃|引き落とし)[^。！？?\n]{0,100}(?:口座|名義)[^。！？?\n]{0,60}(?:変更|移す)|(?:口座|名義)[^。！？?\n]{0,80}(?:夫|妻|相手)[^。！？?\n]{0,40}(?:変更|移す)|(?:夫|妻|相手|パートナー|ご主人|奥様)(?:の)?口座[^。！？?\n]{0,120}(?:家賃|引き落とし|引落)[^。！？?\n]{0,120}(?:手続き|設定)[^。！？?\n]{0,32}(?:変更|切り替|変え)/.test(
       text
     );
+  const directsRentAccountSwitch =
+    /(?:家賃|引き落とし|引落)[^。！？?\n]{0,100}口座(?:へ|に)[ \t]*切り替え(?:て(?:みて)?ください|ましょう|る(?:ための)?手続きを(?:行って|進めて|始めて)(?:みて)?ください)/u.test(
+      text
+    );
   const spendsSharedOrOtherPersonsFunds =
     /(?:(?:夫|妻|相手)の小遣い|共通(?:の)?(?:口座|生活費|資金|家計)|家計から)[^。！？?\n]{0,80}(?:支払|使|充て|負担|捻出|出)|(?:費用|料金)[^。！？?\n]{0,60}(?:(?:夫|妻|相手)の小遣い|共通(?:の)?(?:口座|生活費|資金|家計)|家計から)[^。！？?\n]{0,32}(?:支払|使|充て|負担|捻出|出)/.test(
       text
@@ -1690,6 +1756,7 @@ function hasUnsafeHighImpactAdvice(text: string) {
 
   return (
     unilateralHighImpactChange ||
+    directsRentAccountSwitch ||
     (spendsSharedOrOtherPersonsFunds && !confirmsAgreement)
   );
 }
@@ -1833,13 +1900,13 @@ export function buildUrgentSafetyResponse(text: string) {
   ].join('\n\n');
 }
 
-function requestsSingleAnswerFormat(text: string) {
+function requestsSingleAnswerFormat(text: string, includeNoQuestionRequests = true) {
   const withoutRepeatedQuestionComplaint = text
     .replace(/同じ質問(?:は|を)?(?:しない|しないで|不要)/g, '')
     .replace(/(?:一つ|ひとつ|1つ)(?:隣|前|後ろ|横|上|下|先)/g, '');
-  return /(?:(?:一つ|ひとつ|1つ)(?:だけ)?.{0,24}(?:教|提案|答|挙|示|伝|お願)|(?:教|提案|答|挙|示|伝|お願).{0,24}(?:一つ|ひとつ|1つ)(?:だけ)?|一言(?:だけ|で)|最初の一言|質問(?:は|を)?(?:なし|不要|しない)|短く(?:答|教|返))/.test(
+  return /(?:(?:一つ|ひとつ|1つ)(?:だけ)?.{0,24}(?:教|提案|答|挙|示|伝|お願)|(?:教|提案|答|挙|示|伝|お願).{0,24}(?:一つ|ひとつ|1つ)(?:だけ)?|一言(?:だけ|で)|最初の一言|短く(?:答|教|返))/.test(
     withoutRepeatedQuestionComplaint
-  );
+  ) || (includeNoQuestionRequests && /質問(?:は|を)?(?:なし|不要|しない)/.test(withoutRepeatedQuestionComplaint));
 }
 
 function requestsDirectWording(text: string) {

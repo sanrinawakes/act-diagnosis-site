@@ -142,14 +142,15 @@ export async function buildCoachingSessionContext(params: {
     }
 
     const totalStoredMessages = countResult.count || 0;
-    const loadedMessages = toCoachingMessages(
-      ((recentResult.data || []) as StoredMessage[]).reverse()
-    );
+    const newestFirst = (recentResult.data || []) as StoredMessage[];
+    const latestStoredMessageCreatedAt = newestFirst[0]?.created_at || null;
+    const storedOrderIsAmbiguous = newestFirst.length > 1 &&
+      Boolean(latestStoredMessageCreatedAt) &&
+      newestFirst.every((message) => message.created_at === latestStoredMessageCreatedAt);
+    const loadedMessages = toCoachingMessages([...newestFirst].reverse());
     const recentMessages = loadedMessages.slice(
       -COACHING_RECENT_MESSAGE_LIMIT
     );
-    const latestStoredMessageCreatedAt =
-      ((recentResult.data || []) as StoredMessage[])[0]?.created_at || null;
     const latestMemory = parseMemoryPayload(memoryResult.data?.[0]?.content);
     let activeMemory = latestMemory;
     let memoryRefreshed = false;
@@ -249,7 +250,8 @@ export async function buildCoachingSessionContext(params: {
 
     const compactRecentMessages = mergeRecentCoachingMessages(
       recentMessages,
-      params.requestMessages
+      params.requestMessages,
+      storedOrderIsAmbiguous
     );
     const shouldPreferRequestOnly = shouldPreferRequestOnlyContext({
       latestStoredMessageCreatedAt,
@@ -339,20 +341,32 @@ export function shouldRefreshSessionMemory(
 
 export function mergeRecentCoachingMessages(
   storedMessages: CoachingChatMessage[],
-  requestMessages: CoachingChatMessage[]
+  requestMessages: CoachingChatMessage[],
+  storedOrderIsAmbiguous = false
 ) {
+  const key = (message: CoachingChatMessage) =>
+    `${message.role}\u0000${message.content.trim()}`;
+  const sameSequence = (left: string[], right: string[]) =>
+    left.length === right.length &&
+    left.every((value, index) => value === right[index]);
+
+  // Compare before positional truncation or duplicate suppression. Equal
+  // timestamps cannot establish the order, but the same full transcript can.
+  if (
+    storedOrderIsAmbiguous &&
+    storedMessages.length === requestMessages.length &&
+    sameSequence(storedMessages.map(key).sort(), requestMessages.map(key).sort())
+  ) {
+    return compactCoachingMessages(requestMessages);
+  }
+
   const stored = compactCoachingMessages(storedMessages);
   const request = compactCoachingMessages(requestMessages);
   if (stored.length === 0) return request;
   if (request.length === 0) return stored;
 
-  const key = (message: CoachingChatMessage) =>
-    `${message.role}\u0000${message.content.trim()}`;
   const storedKeys = stored.map(key);
   const requestKeys = request.map(key);
-  const sameSequence = (left: string[], right: string[]) =>
-    left.length === right.length &&
-    left.every((value, index) => value === right[index]);
 
   if (
     requestKeys.length <= storedKeys.length &&

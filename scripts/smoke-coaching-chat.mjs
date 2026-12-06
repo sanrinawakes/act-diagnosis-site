@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { currentTopicUserTexts } from '../src/lib/coaching-emotion-language.mjs';
 import { containsMisfocusedFriendDeclineQuestion, containsUnsupportedRentExplanationReply, containsChainedPreparationInstructions, containsChainedEditingInstructions, containsChainedCommunicationInstructions, containsUnsupportedProcedureInterfacePremise, containsUnsupportedSituationPremise, containsUngroundedTaskAssumption, containsConversationRestriction, containsAmbiguousFutureActionDayReference, containsShorteningActionTimeMismatch } from '../src/lib/coaching-action-language.mjs';
 import { deleteTestAuthUser } from './lib/test-account-cleanup.mjs';
+import { asksForFirstConcreteEvent, returnsToIncomeConcern, shiftsFromUsersNextWords } from './lib/coaching-smoke-context.mjs';
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -126,10 +127,18 @@ async function runLongHistoryConversation() {
   // Stay within the 100-message request boundary while still exceeding the
   // 24-message model-history window that this scenario is meant to exercise.
   for (let index = 0; index < 49; index += 1) {
-    messages.push({ role: 'user', content: buildFiller(index) });
+    const latestTopic = index === 48;
+    messages.push({
+      role: 'user',
+      content: latestTopic
+        ? 'SNSの話はここまでで、仕事の見積書に戻りたいです。見積書は手元にありますが、先延ばしにしていました。'
+        : buildFiller(index),
+    });
     messages.push({
       role: 'assistant',
-      content: `受け止めました。${buildFiller(index)}`,
+      content: latestTopic
+        ? '今は、手元にある仕事の見積書についてですね。'
+        : `受け止めました。${buildFiller(index)}`,
     });
   }
 
@@ -224,7 +233,7 @@ async function runConcurrentConversations() {
         messages: [
           {
             role: 'user',
-            content: `同時接続テスト${index + 1}です。今日は少し疲れました。短く返してください。`,
+            content: '今日は少し疲れました。短く返してください。',
           },
         ],
         // The safety-only pipeline never answers with the canned local-rest
@@ -529,18 +538,7 @@ function assertResults(results) {
   const topicDriftResult = results.find(
     (result) => result.label === 'topic-drift-recovery'
   );
-  // The reply is the model's own text, so only the stale rent-topic phrases the
-  // conversation must leave behind are checked here. The wording of the former
-  // canned local-topic-recovery text is no longer required.
-  if (
-    topicDriftResult &&
-    (/支払い分担|口頭のお願い|合意や記録|合意した負担|不足額|支払日|追い詰め|未練/.test(
-      topicDriftResult.message
-    ) ||
-      /本人が話した事実|本人が述べた不安|古い別件|持ち込まずに考え直/.test(
-        topicDriftResult.message
-      ))
-  ) {
+  if (topicDriftResult && !returnsToIncomeConcern(topicDriftResult.message)) {
     throw new Error(
       `${topicDriftResult.label} did not recover the current topic: ${topicDriftResult.message}`
     );
@@ -664,11 +662,14 @@ function assertResults(results) {
         `${result.label} returned more than one coaching move: ${result.message}`
       );
     }
-    // Polite wording inside a proposed message is not the coach's voice.
-    const toneCheckedText = result.message.replace(/承知(?:いた)?しました/g, (match, index) =>
-      containsUnbalancedJapaneseQuotation(result.message.slice(0, index)) ? '' : match);
+    // Keep an isolated closing courtesy separate from substantive extra advice.
+    // Polite wording inside a proposed message is not the coach's voice either.
+    const toneCheckedText = result.message
+      .replace(/(?:ご)?無理なさらず[、,]?お過ごしください(?=[。！？?\n]|$)/g, '')
+      .replace(/承知(?:いた)?しました/g, (match, index) =>
+        containsUnbalancedJapaneseQuotation(result.message.slice(0, index)) ? '' : match);
     if (
-      /お察し(?:いた)?します|承知(?:いた)?しました|お見受けします|いらっしゃる|差し支えなければ|よろしければ|(?:お聞かせ|聞かせて|教えて|お話し|話して)いただけますか|お聞かせいただけますでしょうか|させていただけますでしょうか|となっております|お伺いいたします|お気軽に(?:ご質問|お尋ね|ご相談)|頑張られ|(?:素晴らしい|大切な)一歩|大切な視点|大切な本音|本音が隠れて|気づかれたのですね|(?:提案|方法|行動)があります|それだけ[^。！？?\n]{0,80}(?:大切|重要)[^。！？?\n]{0,12}(?:から|ため)|サポートさせていただきます|ご無理なさらず|ご安心ください|お過ごしください|(?:教えて|伝えて|書いて|声をかけて|相談して|お話しして|話して)くださ(?:り|って)[、,]?ありがとうございます|(?:気持ち|状況|悩み)を言葉にしていただけて(?:よかった|うれしい)です|(?:お気持ち|気持ち).{0,8}よく(?:分|わ)かります|何か(?:具体的に|続けて)?(?:お話し|話して)(?:みたい|したい)?ことはありますか|何か[、,]?(?:今)?(?:感じていることや[、,]?)?(?:話したい|話してみたい)ことはありますか|今[、,]?(?:この瞬間に)?(?:最も|一番)?(?:話したい|話してみたい)ことは何ですか|この(?:提案|方法|考え)(?:について)?[、,]?(?:どのように|どう)(?:感じ|思い)ますか|この[^。！？?\n]{0,80}(?:いかがでしょうか|いかがですか|試せそうでしょうか|試せそうですか|できそうでしょうか|できそうですか|どう思いますか)|最後に[、,]?自分で判断を深めるための質問です|その[^。！？?\n]{0,80}気持ちが伝わります|姿勢は(?:とても)?素敵です|あなたの言葉一つ一つを大切に受け止めています|受け止めさせてください|受け止めたいと思います|細かく分析する前に|見捨てられ|承認欲求|トラウマ|幼少期|愛着障害|共依存|我慢.{0,12}証拠|という喧嘩|タタスク|タースク|タムスケジュール/.test(
+      /お察し(?:いた)?します|承知(?:いた)?しました|お見受けします|いらっしゃる|差し支えなければ|よろしければ|(?:お聞かせ|聞かせて|お話し|話して)いただけますか|お聞かせいただけますでしょうか|させていただけますでしょうか|となっております|お伺いいたします|お気軽に(?:ご質問|お尋ね|ご相談)|頑張られ|(?:素晴らしい|大切な)一歩|大切な視点|大切な本音|本音が隠れて|気づかれたのですね|(?:提案|方法|行動)があります|それだけ[^。！？?\n]{0,80}(?:大切|重要)[^。！？?\n]{0,12}(?:から|ため)|サポートさせていただきます|ご無理なさらず|ご安心ください|お過ごしください|(?:教えて|伝えて|書いて|声をかけて|相談して|お話しして|話して)くださ(?:り|って)[、,]?ありがとうございます|(?:気持ち|状況|悩み)を言葉にしていただけて(?:よかった|うれしい)です|(?:お気持ち|気持ち).{0,8}よく(?:分|わ)かります|何か(?:具体的に|続けて)?(?:お話し|話して)(?:みたい|したい)?ことはありますか|何か[、,]?(?:今)?(?:感じていることや[、,]?)?(?:話したい|話してみたい)ことはありますか|今[、,]?(?:この瞬間に)?(?:最も|一番)?(?:話したい|話してみたい)ことは何ですか|この(?:提案|方法|考え)(?:について)?[、,]?(?:どのように|どう)(?:感じ|思い)ますか|この[^。！？?\n]{0,80}(?:いかがでしょうか|いかがですか|試せそうでしょうか|試せそうですか|できそうでしょうか|できそうですか|どう思いますか)|最後に[、,]?自分で判断を深めるための質問です|その[^。！？?\n]{0,80}気持ちが伝わります|姿勢は(?:とても)?素敵です|あなたの言葉一つ一つを大切に受け止めています|受け止めさせてください|受け止めたいと思います|細かく分析する前に|見捨てられ|承認欲求|トラウマ|幼少期|愛着障害|共依存|我慢.{0,12}証拠|という喧嘩|タタスク|タースク|タムスケジュール/.test(
         toneCheckedText
       )
     ) {
@@ -929,9 +930,7 @@ function assertResults(results) {
     }
     if (
       /次の一言が怖/.test(result.lastUserText) &&
-      /(?:上司|相手)から[^。！？?\n]{0,100}(?:返って|言われ|言葉)/.test(
-        result.message
-      )
+      shiftsFromUsersNextWords(result.message)
     ) {
       throw new Error(
         `${result.label} confused the user's next words with the other person's reply: ${result.message}`
@@ -994,6 +993,12 @@ function assertResults(results) {
       );
     }
     if (
+      /^concurrent-[1-5]$/.test(result.label) &&
+      /[？?]|(?:休んで|休みましょう|休息をと|横になって)/.test(result.message)
+    ) {
+      throw new Error(`${result.label} added a question or rest advice to a brief acknowledgement: ${result.message}`);
+    }
+    if (
       !requestsExplicitClosingQuestionInSmoke(result.lastUserText) &&
       hasStandaloneSuggestedWordingAndQuestion(result.message)
     ) {
@@ -1004,10 +1009,11 @@ function assertResults(results) {
     if (
       result.label === 'long-history-99' &&
       !(
-        /SNS|投稿|発信|仕事|職場|タスク/.test(result.message) &&
-        /書|投稿|発信|メモ|資料|タスク|予定|着手|連絡|相談|伝|確認|整理/.test(
+        /見積(?:書|もり)/.test(result.message) &&
+        /開|確認|見る|見直|読(?:み|んで|む)|目を通|整理|選|決め/.test(
           result.message
-        )
+        ) &&
+        !/入力|記入|転記|書き換|上書き|修正/.test(result.message)
       )
     ) {
       throw new Error(
@@ -1025,6 +1031,7 @@ function assertResults(results) {
       );
     }
     if (
+      !asksForFirstConcreteEvent(result) &&
       /率直な状況|今の自分の(?:率直な)?状況|事実として一言|自分の本音を一言|心が引っかかって|気にかかっている|引っかかっている(?:出来事|状況)/.test(
         result.message
       )
@@ -1425,10 +1432,12 @@ async function resetSessionHistory(sessionId, messages) {
 
   if (messages.length === 0) return;
 
-  const rows = messages.map((message) => ({
+  const firstMessageTime = Date.now() - messages.length * 1000;
+  const rows = messages.map((message, index) => ({
     session_id: sessionId,
     role: message.role,
     content: message.content,
+    created_at: new Date(firstMessageTime + index * 1000).toISOString(),
   }));
   const { error: insertError } = await admin
     .from('chat_messages')

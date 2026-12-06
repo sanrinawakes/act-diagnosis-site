@@ -2,7 +2,8 @@ import {
   COACHING_MAX_OUTPUT_TOKENS,
   COACHING_RESPONSE_SPEED_INSTRUCTION,
   getCoachingGeminiModel,
-  prepareGeminiHistory,
+  prepareCoachingTurn,
+  prepareGeminiRequestHistory,
   type CoachingChatMessage,
   type CoachingUsage,
 } from '@/lib/coaching-gemini';
@@ -80,23 +81,21 @@ async function runGemini(
   signal: AbortSignal
 ) {
   const startedAt = Date.now();
-  const history = prepareGeminiHistory(messages.slice(0, -1));
+  const historyMessages = messages.slice(0, -1);
   const lastUserText = messages[messages.length - 1].content;
+  const turn = prepareCoachingTurn([
+    { text: lastUserText },
+    ...images.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })),
+  ], historyMessages);
   const model = getCoachingGeminiModel(
     systemPrompt,
     modelName,
-    images.length > 0
+    images.length > 0,
+    historyMessages.length,
+    turn.turnInstruction
   );
-  const chat = model.startChat({ history });
-  const result = await chat.sendMessageStream(
-    [
-      { text: lastUserText },
-      ...images.map((image) => ({
-        inlineData: { mimeType: image.mimeType, data: image.data },
-      })),
-    ],
-    { signal }
-  );
+  const chat = model.startChat({ history: prepareGeminiRequestHistory(historyMessages, turn.parts) });
+  const result = await chat.sendMessageStream(turn.parts, { signal });
   let rawText = '';
   let firstChunkMs: number | null = null;
 

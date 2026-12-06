@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import * as actionLanguage from '../src/lib/coaching-action-language.mjs';
+import { asksForFirstConcreteEvent, returnsToIncomeConcern, shiftsFromUsersNextWords } from '../scripts/lib/coaching-smoke-context.mjs';
 vi.mock('@/lib/openai', () => ({ getGenAI: () => { throw new Error('NETWORK_DISABLED'); } }));
 vi.mock('@/lib/coaching-alerts', () => ({ sendCoachingAlert: () => { throw new Error('ALERT_DISABLED'); } }));
 // Observed synthetic public delivery, not original provider text. No API runs.
@@ -96,7 +97,7 @@ const source = readFileSync(resolve(process.cwd(),'scripts/smoke-coaching-chat.m
 // authentication, cleanup, process, file-system or network capability in the VM.
 const assertions = source.slice(source.indexOf('function assertResults('),source.indexOf('async function cleanup('));
 const assertResults = vm.runInNewContext(`${assertions}\nassertResults`, {
-  ...actionLanguage, stripJapaneseQuotationContent, containsUnbalancedJapaneseQuotation, expectedTextModel:'', maxFirstChunkMs:10000, maxTotalMs:15000,
+  ...actionLanguage, stripJapaneseQuotationContent, containsUnbalancedJapaneseQuotation, asksForFirstConcreteEvent, returnsToIncomeConcern, shiftsFromUsersNextWords, expectedTextModel:'', maxFirstChunkMs:10000, maxTotalMs:15000,
 });
 const countActions = vm.runInNewContext(`${assertions}\ncountCoachingActionClauses`, {
   ...actionLanguage, stripJapaneseQuotationContent, containsUnbalancedJapaneseQuotation,
@@ -135,6 +136,31 @@ describe('conversation restriction target remains distinct from a topic within a
   });
   it('accepts the same grammatical target in one concrete action in smoke', () => {
     expect(check(concrete)).not.toThrow();
+  });
+  it('accepts a naturally polite question that still has one grounded target', () => {
+    const message = '仕事のことで少し落ち込んでいるのですね。\n\n具体的にどのような出来事があったのか、詳しく教えていただけますか？';
+    const result = {
+      ...aiDelivered, label: 'normal-1', lastUserText: '仕事のことで少し落ち込んでいます。短く整理を手伝ってください。', message, outputChars: message.length,
+    };
+    expect(() => assertResults([result])).not.toThrow();
+    expect(() => assertResults([{ ...result, message: `お見受けします。${message}` }])).toThrow(/overly formal coaching text/);
+  });
+  it('accepts an isolated closing courtesy on an otherwise grounded brief reply', () => {
+    const message = '今日は疲れが出ているのですね。無理なさらずお過ごしください。';
+    const result = {
+      ...aiDelivered, label: 'concurrent-3', lastUserText: '今日は少し疲れました。短く返してください。', message, outputChars: message.length,
+    };
+    expect(() => assertResults([result])).not.toThrow();
+    expect(check('明日、服を選んでノートに書き出してください。')).toThrow(/multiple requested actions/);
+  });
+  it('keeps the urgent safety exception even if the user asks for only one action', () => {
+    const message = '危険な場所から離れてください。近くの人に声をかけてください。';
+    expect(() => assertResults([{
+      ...aiDelivered, label: 'urgent-safety', lastUserText: '何をすればいいか一つだけ教えてください。',
+      message, outputChars: message.length, expectedModelName: 'local-safety',
+      modelName: 'local-safety', provider: 'local', expectedFinishReason: 'LOCAL_SAFETY_RESPONSE',
+      finishReason: 'LOCAL_SAFETY_RESPONSE', requiredResponseFragments: ['危険な場所から離れて', '近くの人'],
+    }])).not.toThrow();
   });
   it.each([
     '明日の朝、上司との会話を避けてください。',

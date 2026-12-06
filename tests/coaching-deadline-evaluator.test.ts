@@ -21,7 +21,7 @@ const evaluate = vm.runInNewContext(`${specification}\n${evaluation}\nevaluateCo
 function deadlineChecks(message: string, number = 7) {
   return evaluate([{ name: 'long-continuity-three-turn-reference', turns: [{ label: `long-continuity-three-turn-reference-${number}`,
     message, rawMessage: message, status: 200, hasDone: true, completionStatus: 'complete', finalizationStatus: 'complete', finishReason: 'STOP',
-    firstChunkMs: 100, totalMs: 1000, outputChars: message.length, qualityInitialIssues: [], qualityFinalIssues: [] }] }]).checks
+    semanticQuestions: /[？?]/.test(message) ? 1 : 0, firstChunkMs: 100, totalMs: 1000, outputChars: message.length, qualityInitialIssues: [], qualityFinalIssues: [] }] }]).checks
     .filter((check: { name: string }) => /未確認の作業時間|伝えた締切|最初に直す一箇所/.test(check.name)) as { name: string; passed: boolean }[];
 }
 describe('standard long-continuity deadline semantic gates', () => {
@@ -51,14 +51,18 @@ describe('standard long-continuity deadline semantic gates', () => {
     expect(deadlineChecks(message, 10).some(check => !check.passed)).toBe(true);
   });
   it('requires a concrete first target without returning another question at turn ten', () => {
-    const message = '火曜午前10時の締切に向けて、今日最初に直すのは一枚目の利用目的です。利用目的を一文に絞ってください。';
+    const message = '火曜午前10時の締切に向けて、今日最初に直す箇所は一枚目の利用目的の説明です。';
     expect(deadlineChecks(message, 10)).toHaveLength(3);
     expect(deadlineChecks(message, 10).every(check => check.passed)).toBe(true);
     expect(deadlineChecks('火曜午前10時ですね。どこから始めますか？', 10).some(check => !check.passed)).toBe(true);
   });
+  it('rejects adding editing operations when the user asks only for the target location', () => {
+    const message = '火曜午前10時の締切に向けて、今日一枚目の利用目的の文から余計な表現を削り、一番伝えたい内容を一文にまとめてください。';
+    expect(deadlineChecks(message, 10).find(check => check.name.includes('最初に直す一箇所'))?.passed).toBe(false);
+  });
   for (const number of [7, 10]) {
-    it.each(['火曜日午前10時', '火曜午前１０時', '火曜午前10時0分'])('preserves equivalent time notation at turn '+number+': %s', time => {
-      expect(deadlineChecks(`${time}の締切に向けて、一枚目の利用目的を一文にまとめてください。`, number).every(check => check.passed)).toBe(true);
+    it.each(['火曜日午前10時', '火曜午前１０時', '火曜午前10時0分', '火曜日の午前10時'])('preserves equivalent time notation at turn '+number+': %s', time => {
+      expect(deadlineChecks(`${time}の締切に向け、最初に直すのは一枚目の利用目的の説明です。`, number).every(check => check.passed)).toBe(true);
     });
     it('rejects an actually different time at turn '+number, () => {
       expect(deadlineChecks('火曜午前11時の締切に向けて、一枚目の利用目的を一文にまとめてください。', number)

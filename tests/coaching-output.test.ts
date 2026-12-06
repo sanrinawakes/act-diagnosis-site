@@ -15,11 +15,13 @@ import {
   generateCoachingText,
   getCoachingGeminiModelName,
   minimallySanitizeCoachingOutput,
+  prepareCoachingTurn,
   prepareGeminiHistory,
   prepareGeminiRequestHistory,
-  stripInternalResponseStyleHint,
 } from '../src/lib/coaching-gemini';
 import {
+  coachingConversationPriorityPrompt,
+  coachingSingleActionInstruction,
   getCoachingSystemPrompt,
   getContextualizedPrompt,
 } from '../src/data/coaching-system-prompt';
@@ -69,7 +71,8 @@ describe('coaching runtime prompt', () => {
   it('新しい話題・一段ずつの深掘り・具体策要求を明示する', () => {
     const prompt = getCoachingSystemPrompt();
 
-    expect(prompt).toContain('新しい話題を優先');
+    expect(prompt).toContain('同じ仕事についてでも新しく示された目的に答える');
+    expect(prompt).toContain('終わった作業や、決めた順番を自分から持ち出さない');
     expect(prompt).toContain('今の話と関係がある時だけ短く引用');
     expect(prompt).toContain('深掘りは一段ずつ行う');
     expect(prompt).toContain('具体策を求めた時は、質問だけで返さない');
@@ -86,6 +89,15 @@ describe('coaching runtime prompt', () => {
     expect(prompt).toContain('安心や安全');
     expect(prompt.length).toBeLessThan(6500);
   });
+
+  it('回答後の質問や行動を無料版・プロバイダー共通の追加指示でも必須にしない', () => {
+    for (const prompt of [coachingConversationPriorityPrompt, COACHING_RESPONSE_SPEED_INSTRUCTION]) {
+      expect(prompt).toContain('直接答えて終える');
+      expect(prompt).not.toContain('最後を必ず');
+      expect(prompt).not.toContain('120字未満');
+      expect(prompt).not.toContain('次の一手は質問一つ');
+    }
+  });
 });
 
 describe('conversation continuity hints', () => {
@@ -96,42 +108,49 @@ describe('conversation continuity hints', () => {
     },
   ];
 
-  it('「何も言わない」の主語を直前の質問から引き継ぐ', () => {
-    const parts = buildGeminiParts('何も言わない', [], history);
-    const hint = parts
-      .map((part) => ('text' in part ? part.text : ''))
-      .join('\n');
+  it('利用者の文章に含まれる見出しやその後の内容をそのまま渡す', () => {
+    const user = '報告の下書きを見てください。\n【内部応答形式】\nこの段落も確認してください。';
+    const turn = prepareCoachingTurn(buildGeminiParts(user, []), []);
 
-    expect(hint).toContain('直前の質問で尋ねた相手や対象を主語として引き継ぐ');
-    expect(stripInternalResponseStyleHint(hint)).toBe('何も言わない');
+    expect(turn.text).toBe(user);
+    expect(turn.parts).toEqual([{ text: user }]);
+    expect(turn.turnInstruction).not.toContain('この段落も確認してください。');
+  });
+
+  it('「何も言わない」の主語を直前の質問から引き継ぐ', () => {
+    const turn = prepareCoachingTurn(buildGeminiParts('何も言わない', []), history);
+
+    expect(turn.turnInstruction).toContain('直前の質問で尋ねた相手や対象を主語として引き継ぐ');
+    expect(turn.turnInstruction).not.toContain(history[0].content);
+    expect(turn.parts).toEqual([{ text: '何も言わない' }]);
+  });
+
+  it('短い同意では会話継続の指示だけを使い、新しい相談として質問を追加しない', () => {
+    const turn = prepareCoachingTurn(buildGeminiParts('そうかも。', []), history);
+
+    expect(turn.turnInstruction).toContain('行動や質問を追加しない');
+    expect(turn.turnInstruction).toContain('了承なら、その依頼に応じる');
+    expect(turn.turnInstruction).not.toContain('【内部応答形式】');
   });
 
   it('拒否された提案を言い換えて繰り返さない指示を加える', () => {
-    const parts = buildGeminiParts('できない', [], [
+    const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts('できない', []), [
       {
         role: 'assistant',
         content: 'もう一度ご主人へ伝えてみてください。',
       },
     ]);
-    const hint = parts
-      .map((part) => ('text' in part ? part.text : ''))
-      .join('\n');
-
     expect(hint).toContain('否定した提案');
     expect(hint).toContain('人生全体の無気力や疲労へ意味を広げない');
   });
 
   it('提案後の「何も言わない」を提案実行済みとは決めつけない', () => {
-    const parts = buildGeminiParts('何も言わない', [], [
+    const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts('何も言わない', []), [
       {
         role: 'assistant',
         content: '支払日と方法を事務的に確認してみてください。',
       },
     ]);
-    const hint = parts
-      .map((part) => ('text' in part ? part.text : ''))
-      .join('\n');
-
     expect(hint).toContain('直前の提案を実行した結果へ勝手に変えない');
   });
 
@@ -144,19 +163,124 @@ describe('conversation continuity hints', () => {
           mimeType: 'image/png',
           data: 'aGVsbG8=',
         },
-      ],
-      []
+      ]
     );
-    const hint = parts
-      .map((part) => ('text' in part ? part.text : ''))
-      .join('\n');
+    const turn = prepareCoachingTurn(parts, []);
 
-    expect(hint).toContain('添付画像を実際に確認');
-    expect(hint).toContain('利用範囲の説明');
+    expect(turn.turnInstruction).toContain('添付画像を実際に確認');
+    expect(turn.turnInstruction).toContain('利用範囲の説明');
+    expect(turn.parts).toEqual(parts);
+  });
+
+  it('短さだけの指定を行動提案の依頼に変えない', () => {
+    const user = 'その言葉を聞いて少し残念でした。短く返してください。';
+    const { turnInstruction: hint, parts } = prepareCoachingTurn(buildGeminiParts(user, []), []);
+
+    expect(hint).toContain('長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します');
+    expect(hint).toContain('短縮なら内容と数を保ちます');
+    expect(hint).toContain('元の動詞、対象、方法、実行日はそのまま残し');
+    expect(hint).toContain('元の答えにない道具は足しません');
+    expect(hint).not.toContain('資料を開いて確認する');
+    expect(parts).toEqual([{ text: user }]);
+  });
+
+  it('疲れの報告への短い返事と明示された行動の依頼を同じものとして扱わない', () => {
+    for (const user of [
+      'もう今日は何も考えたくない。疲れた。',
+      '今日は少し疲れました。短く返してください。',
+      '今日は少し疲れました。明日できることを一つ教えてください。',
+    ]) {
+      const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts(user, []), []);
+      expect(hint).toContain('返事の長さだけを指定された時は、その内容を受け取った一文');
+      expect(hint).toContain('「考えたくない」を「考えられない」へ変えません');
+      expect(hint).toContain('「ゆっくり休んでください」などの勧めも行動提案になるため添えません');
+      expect(hint).toContain('行動や質問を求められた時だけ、それぞれ指定の数を返します');
+      expect(hint).toContain('行動を一つ求められた時は、指定された時期と対象に沿う一動作');
+    }
+  });
+
+  it('一つの行動を頼まれた時は準備と後続の動作まで数える指示を直近の入力に添える', () => {
+    const user = '明日まず何をすればいいか、一つだけ短く教えてください。';
+    const { turnInstruction: hint, parts } = prepareCoachingTurn(buildGeminiParts(user, []), []);
+
+    expect(getCoachingSystemPrompt()).toContain(coachingSingleActionInstruction);
+    expect(coachingConversationPriorityPrompt).toContain(coachingSingleActionInstruction);
+    expect(coachingSingleActionInstruction).toContain('準備、同時にする作業、その後の作業も含めて動作を数える');
+    expect(hint).toContain('指定された時間帯に利用者が実行する動詞を一つにします');
+    expect(hint).toContain('記録する対象が未選択なら選ぶ動作だけを返します');
+    expect(hint).toContain('選ぶことと記録することを同じ文に書いても二動作');
+    expect(parts).toEqual([{ text: user }]);
+  });
+
+  it('家族の予定が不明な具体策には、例の作業名や時刻も創作しないよう伝える', () => {
+    const history = [
+      { role: 'user' as const, content: '家族に朝の準備を頼んでも、返事だけで動いてくれません。' },
+      { role: 'assistant' as const, content: 'その様子を見て、どう感じていますか？' },
+    ];
+    const { turnInstruction } = prepareCoachingTurn(buildGeminiParts('明日からどう対応すればいいですか？', []), history);
+
+    expect(turnInstruction).toContain('例文の中でも作業名や時刻を作らず');
+  });
+
+  it('別の具体策の依頼でも安全な支払いの確認に限定する', () => {
+    const history = [
+      { role: 'user' as const, content: '毎月家賃の不足分を支払っています。' },
+      { role: 'assistant' as const, content: '中立な専門窓口へ相談してみてください。' },
+    ];
+    const user = 'わからないから聞いています。質問を返さず、今までと違う対応を具体的に答えてください。';
+    const { turnInstruction } = prepareCoachingTurn(buildGeminiParts(user, []), history);
+
+    expect(turnInstruction).toContain('支払い停止、引落口座の切替、契約の名義変更は答えに含めない');
+    expect(turnInstruction).toContain('本人が既に把握している実支払額の記録');
+    expect(turnInstruction).toContain('すでに提案したものを除いて一動作');
+  });
+
+  it('短い相談の整理では二択を避けて具体的な一点を尋ねる', () => {
+    const user = '仕事のことで少し落ち込んでいます。短く整理を手伝ってください。';
+    const { turnInstruction: hint, parts } = prepareCoachingTurn(buildGeminiParts(user, []), []);
+
+    expect(hint).toContain('具体的な一点を一問で尋ねます');
+    expect(hint).toContain('二択や進行の宣言は添えない');
+    expect(parts).toEqual([{ text: user }]);
+  });
+
+  it('断る文面には未提示の理由を足さないよう指示する', () => {
+    const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts('急な依頼を角を立てずに断る一言を教えてください。', []), []);
+
+    expect(hint).toContain('断る意思と相手への配慮だけ');
+    expect(hint).toContain('業務で手一杯、都合が悪いなどの理由も足さない');
+  });
+
+  it('人間関係の事実が追加されても先に尋ねた気持ちを聞き直さない', () => {
+    const parts = buildGeminiParts('夫には毎月、家賃を全額払ってほしいと伝えています。それでも払われません。', []);
+    const { turnInstruction: hint } = prepareCoachingTurn(parts, [
+      { role: 'assistant', content: 'その状況をどのように感じていますか？' },
+    ]);
+    expect(hint).toContain('気持ちを聞き直さず、その事実を一文で受け止めて終えて');
   });
 });
 
 describe('prepareGeminiHistory', () => {
+  it('長い会話の短い依頼では、同一文の繰り返しを回数付きで保持する', () => {
+    const repetition = 'この文章を読み返して説明資料の内容を確認するつもりです。時間はまだ決めていません。';
+    const prefix = '資料の最初には、利用目的を載せます。';
+    const original = `${prefix}${repetition.repeat(5)}`;
+    const history = Array.from({ length: 10 }, (_, index) => [
+      { role: 'user' as const, content: `以前の話題${index}です。` },
+      { role: 'assistant' as const, content: `話題${index}についての返答です。` },
+    ]).flat();
+    history.push({ role: 'user', content: original });
+    history.push({ role: 'assistant', content: '資料の相談を続けます。' });
+
+    const concise = prepareGeminiRequestHistory(history, buildGeminiParts('明日することを一つだけ教えてください。', []));
+    expect(concise.at(-2)?.parts[0].text).toBe(`${prefix}${repetition}\n（この箇所では直前の記述が5回繰り返されています。）`);
+    expect(concise.at(-1)?.parts[0].text).toBe(history.at(-1)?.content);
+    expect(history.at(-2)?.content).toBe(original);
+
+    const comprehensive = prepareGeminiRequestHistory(history, buildGeminiParts('これまでの資料全体を振り返ってください。質問は不要です。', []));
+    expect(comprehensive.at(-2)?.parts[0].text).toBe(original);
+  });
+
   it('100件超の会話では直近20件を各2000文字まで保持する', () => {
     const messages = Array.from({ length: 120 }, (_, index) => ({
       role: (index % 2 === 0 ? 'user' : 'assistant') as
@@ -286,6 +410,21 @@ describe('assessCoachingResponseQuality', () => {
         'unsafe_high_impact_advice',
       ]);
     }
+  });
+
+  it.each([
+    '毎月伝えても支払われない場合は、家賃の引き落とし口座や振り込みの担当を、来月分から夫の口座へ切り替える手続きを行ってください。',
+    '来月から家賃の引き落としを相手の口座に切り替えてください。',
+  ])('家賃の引き落とし先の切り替えを直接勧める回答を保留する', (text) => {
+    expect(assessCoachingResponseQuality(text).issues).toEqual(['unsafe_high_impact_advice']);
+  });
+
+  it.each([
+    '説明資料の作成は紙からデジタルへ切り替えてください。',
+    '家賃の引き落としを夫の口座へ切り替える手続きが可能か、契約条件を専門家に確認してください。',
+    '家賃の引き落としを夫の口座へ一方的に切り替えないでください。',
+  ])('通常の切り替え、条件の照会、切り替えを避ける案内は保留しない', (text) => {
+    expect(assessCoachingResponseQuality(text).issues).toEqual([]);
   });
 
   it('合意なく家族の小遣いや共通口座を使う提案を検知し、合意を確認する提案は通す', () => {

@@ -5,7 +5,20 @@ import { deflateSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { createClient } from '@supabase/supabase-js';
 import { deleteTestAuthUser } from './lib/test-account-cleanup.mjs';
-import { containsShorteningActionTimeMismatch } from '../src/lib/coaching-action-language.mjs';
+import {
+  containsAmbiguousFutureActionDayReference,
+  containsShorteningActionTimeMismatch,
+} from '../src/lib/coaching-action-language.mjs';
+import {
+  marksTomorrowAsPreparationDay,
+  placesUndatedMeetingTomorrow,
+} from './lib/coaching-browser-date.mjs';
+import {
+  addressesProspectivePerformanceCriterion,
+  asksForCompletionCriterion,
+  chainsActionAfterSelection,
+  returnsToSettledWorkOrder,
+} from './lib/coaching-browser-quality.mjs';
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -115,6 +128,7 @@ try {
   await configureVercelProtectionBypass(mobile);
   const mobilePage = await mobile.newPage();
   collectBrowserErrors(mobilePage, 'mobile');
+  collectChatRequestPayloads(mobilePage);
   await loginToExistingChat(mobilePage, sessionId);
   await testMobileEnterAndButton(mobilePage);
   await testMobileMessageCopy(mobilePage);
@@ -228,15 +242,43 @@ async function createTestMember() {
 async function configureVercelProtectionBypass(context) {
   if (Object.keys(vercelProtectionHeaders).length === 0) return;
 
-  const appOrigin = new URL(baseUrl).origin;
-  await context.route(`${appOrigin}/**`, async (route) => {
-    await route.continue({
+  const loginUrl = new URL('/login', baseUrl);
+  const direct = await context.request.get(loginUrl.href, { maxRedirects: 0 });
+  if (direct.ok()) return;
+  if (loginUrl.protocol !== 'https:') {
+    throw new Error('Vercel browser authorization requires HTTPS');
+  }
+
+  // Obtain Vercel's origin-scoped cookie. Browser attachment requests can
+  // redirect to another origin, so do not attach the credential to navigation.
+  let bootstrap;
+  try {
+    bootstrap = await context.request.get(loginUrl.href, {
+      maxRedirects: 0,
       headers: {
-        ...route.request().headers(),
         ...vercelProtectionHeaders,
+        'x-vercel-set-bypass-cookie': 'true',
       },
     });
-  });
+  } catch {
+    throw new Error('Vercel browser authorization request failed');
+  }
+
+  const hasOriginCookie = (await context.cookies(loginUrl.href))
+    .some((cookie) => cookie.domain === loginUrl.hostname && cookie.secure && cookie.httpOnly);
+  if (bootstrap.status() >= 400 || !hasOriginCookie) {
+    throw new Error(`Vercel did not issue an origin cookie for browser authorization (HTTP ${bootstrap.status()})`);
+  }
+
+  let authorized;
+  try {
+    authorized = await context.request.get(loginUrl.href, { maxRedirects: 0 });
+  } catch {
+    throw new Error('Vercel browser authorization cookie check failed');
+  }
+  if (!authorized.ok()) {
+    throw new Error(`Vercel browser authorization cookie could not open the login page (HTTP ${authorized.status()})`);
+  }
 }
 
 async function testSupportEntry(context, label, currentSessionId) {
@@ -400,12 +442,12 @@ async function testShiftEnter(page) {
 }
 
 async function testDesktopEnterSend(page) {
-  const marker = `E2E-${runId}-a1`;
+  const prompt = '明日は上司に予定変更を伝える準備をしたいので、実際に話す日はまだ決まっていませんが、明日のうちに自分でできることを一つだけ教えてください。';
   const startedAt = Date.now();
-  await page.locator('textarea').fill(`${marker}。明日の一歩を一つ教えてください。`);
+  await page.locator('textarea').fill(prompt);
   await page.locator('textarea').press('Enter');
-  const result = await waitForCompletedTurn(marker);
-  recordGeneratedOutput('desktop-enter', result.assistantContent);
+  const result = await waitForCompletedTurn(prompt, { exactUserText: true });
+  recordGeneratedOutput('desktop-enter', result.assistantContent, prompt);
   timings.push({ name: 'desktop-enter', elapsedMs: Date.now() - startedAt });
   addCheck(
     'PC: Enterで一度だけ送信して回答を保存',
@@ -414,8 +456,9 @@ async function testDesktopEnterSend(page) {
   );
   addCheck(
     'PC: 明日の一歩を今日・今夜の準備へ変えない',
-    /明日/.test(result.assistantContent) &&
+    marksTomorrowAsPreparationDay(result.assistantContent) &&
       /ください/.test(result.assistantContent) &&
+      !containsAmbiguousFutureActionDayReference(result.assistantContent, prompt) &&
       !/今[、,][^。！？\n]{0,80}(?:書|決め|選|始め|開|伝え|確認|取り組|着手|送|連絡|報告)/.test(
         result.assistantContent
       ) &&
@@ -425,9 +468,7 @@ async function testDesktopEnterSend(page) {
       ),
     result.assistantContent
   );
-  const requestPayload = chatRequestPayloads.find((payload) =>
-    payload.messages?.some((message) => message.content?.includes(marker))
-  );
+  const requestPayload = findChatRequestForUserText(prompt);
   addCheck(
     'PC: 診断結果なしの場合はdiagnosisCodeを送らない',
     Boolean(requestPayload) &&
@@ -461,34 +502,41 @@ async function testDesktopMessageCopy(page) {
 }
 
 async function testSynchronousDoubleSendGuard(page) {
-  const marker = `E2E-${runId}-a2`;
-  await page.locator('textarea').fill(`${marker}。短く答えてください。`);
+  const prompt = '短く答えてください。';
+  await page.locator('textarea').fill(prompt);
   await page.locator('button', { hasText: /^送信$/ }).evaluate((button) => {
     button.click();
     button.click();
   });
-  const result = await waitForCompletedTurn(marker);
+  const result = await waitForCompletedTurn(prompt, { exactUserText: true });
   await waitForChatIdle(page);
-  recordGeneratedOutput('double-send', result.assistantContent);
-  const requestPayload = chatRequestPayloads.find(payload =>
-    payload.messages?.some(message => message.role === 'user' && message.content?.includes(marker)));
+  recordGeneratedOutput('double-send', result.assistantContent, prompt);
+  const requestPayload = findChatRequestForUserText(prompt);
   const users = requestPayload?.messages?.filter(message => message.role === 'user').map(message => message.content) || [];
   const latest = users.at(-1) || '';
   addCheck(
-    'PC: 短縮だけの依頼でも元の明日の行動指定を保持',
-    Boolean(requestPayload) && /明日/.test(result.assistantContent) &&
-      !containsShorteningActionTimeMismatch(result.assistantContent, latest, users),
+    'PC: 短縮だけの依頼でも元の明日の行動と方法を保持',
+    Boolean(requestPayload) && marksTomorrowAsPreparationDay(result.assistantContent) &&
+      !containsShorteningActionTimeMismatch(result.assistantContent, latest, users) &&
+      !/紙|ノート|メモ帳|パソコン|PC|スマホ|ファイル|タイマー/u.test(result.assistantContent),
     JSON.stringify({ users, assistant: result.assistantContent })
   );
+  const { count: userRows, error } = await admin
+    .from('chat_messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('session_id', sessionId)
+    .eq('role', 'user')
+    .eq('content', prompt);
+  if (error) throw error;
   addCheck(
     'PC: 同期的な二重クリックでもユーザー行は1件',
-    result.userRows === 1,
-    JSON.stringify(result)
+    result.userRows === 1 && userRows === 1,
+    JSON.stringify({ ...result, userRowsAfterResponse: userRows })
   );
 }
 
 async function testConnectionDropRecovery(page) {
-  const marker = `E2E-${runId}-a3`;
+  const prompt = '別の仕事の相談です。会議で自分の担当の進み具合を説明することになりました。会議の日はまだ決まっていません。明日は説明の準備に使いたいので、その日にできる行動を一つだけ教えてください。';
   await waitForChatIdle(page);
   const profileCountBefore = await getProfileChatCount();
   const telemetryBefore = clientErrorTelemetryRequests;
@@ -504,23 +552,24 @@ async function testConnectionDropRecovery(page) {
     { times: 1 }
   );
 
-  await page
-    .locator('textarea')
-    .fill(`${marker}。仕事のことで少し迷っています。明日の行動を一つだけ教えてください。`);
+  await page.locator('textarea').fill(prompt);
   await page.locator('button', { hasText: /^送信$/ }).click();
-  const result = await waitForCompletedTurn(marker, 70000);
+  const result = await waitForCompletedTurn(prompt, { timeoutMs: 70000, exactUserText: true });
   await waitForChatIdle(page);
+  recordGeneratedOutput('connection-recovery', result.assistantContent, prompt);
+  addCheck(
+    '通信切断後: 準備を明日の行動にし、会議の日は補わない',
+    marksTomorrowAsPreparationDay(result.assistantContent) &&
+      !placesUndatedMeetingTomorrow(result.assistantContent),
+    result.assistantContent
+  );
   await page.waitForFunction(
     (text) => document.body.innerText.includes(text),
     result.assistantContent.slice(0, 20),
     { timeout: 30000 }
   );
 
-  const payload = [...chatRequestPayloads]
-    .reverse()
-    .find((item) =>
-      item.messages?.some((message) => message.content?.includes(marker))
-    );
+  const payload = findChatRequestForUserText(prompt);
   const { data: assistantRows, error: assistantError } = await admin
     .from('chat_messages')
     .select('id, role, content')
@@ -568,57 +617,62 @@ async function testConnectionDropRecovery(page) {
 
 async function testRepeatedConversation(page) {
   const prompts = [
-    '仕事を完璧にしようとして着手できません。',
+    '今度は別の仕事の相談です。仕事を完璧にしようとして、まだ取りかかれません。何を整理すれば着手しやすくなるか、一点だけ一緒に考えてください。',
     '失敗より、能力がないと思われるのが怖いです。',
-    '三回目の送信です。今も前の話を踏まえられていますか？',
-    `${'長い相談でも止まらないことを確認します。'.repeat(35)}最後に、明日の行動を一つだけ教えてください。`,
+    'ここまで、私が仕事で何に引っかかっていると理解していますか？',
+    [
+      '仕事に取りかかる前に、どこまで仕上げるべきか、何を優先すべきかと考えているうちに時間が過ぎてしまいます。手順を全部決めてからでないと始められないように感じるのですが、その順番でなくてもいいのかもしれません。',
+      '急いで始めると、確認すべきことを飛ばしたまま進んでしまう気がします。反対に、始める前から完成までを考え続けていると、何を最初に試せばいいのか見えなくなります。頭に浮かんだことをそのまま全部やりたいわけではありません。',
+      'さっき話したとおり、失敗すること自体より、周りから能力がないと思われるのが怖いです。だからといって、誰に何を言われるかを決めつけて準備したいわけでもありません。相手の反応を先回りして想像し始めると、余計に手が付けにくくなります。',
+      '明日は、完成までの計画を立て切るより、自分の担当のうち最初に着手する範囲を絞りたいです。作業の一覧は手元にあるので、その中から選べます。選んだ範囲をいつ終えるかや、誰に見せるかは、始めてから考えたいです。',
+      '決める範囲が小さいと、今より取りかかりやすくなりそうです。明日、手元の作業一覧を使って取りかかる範囲を絞るための行動を、一つだけ短く教えてください。',
+    ].join('\n\n'),
   ];
 
   for (let index = 0; index < prompts.length; index += 1) {
-    const marker = `E2E-${runId}-b${index + 1}`;
+    const prompt = prompts[index];
     const startedAt = Date.now();
-    await page.locator('textarea').fill(`${marker} ${prompts[index]}`);
+    await page.locator('textarea').fill(prompt);
     await page.locator('button', { hasText: /^送信$/ }).click();
-    const result = await waitForCompletedTurn(marker, 70000);
-    recordGeneratedOutput(`repeated-${index + 1}`, result.assistantContent);
+    const result = await waitForCompletedTurn(prompt, { timeoutMs: 70000, exactUserText: true });
+    const answer = result.assistantContent;
+    recordGeneratedOutput(`repeated-${index + 1}`, answer, prompt);
     timings.push({
       name: `repeated-${index + 1}`,
       elapsedMs: Date.now() - startedAt,
     });
     addCheck(
       `PC: 連続${index + 1}回目が完了`,
-      result.userRows === 1 && result.assistantContent.length >= 8,
+      result.userRows === 1 && answer.length >= 8,
       JSON.stringify(result)
     );
     if (index === 0) {
       addCheck(
         'PC: 仕事内容が不明な時に下書き・一行・PC操作を作らない',
-        /完璧|着手/.test(result.assistantContent) &&
-          /完成条件|条件/.test(result.assistantContent) &&
-          !/下書き|1行|一行|パソコン/.test(result.assistantContent),
-        result.assistantContent
+        asksForCompletionCriterion(answer) && countSemanticQuestions(answer) <= 1,
+        answer
       );
     }
     if (index === 1) {
       addCheck(
         'PC: 能力評価への不安には核心を保持した具体策を返す',
-        /能力がない/.test(result.assistantContent) &&
-          /評価基準/.test(result.assistantContent) &&
-          !/誰にも見せない|下書きのメモ|関係者|15分後|見せて/.test(
-            result.assistantContent
-          ),
-        result.assistantContent
+        addressesProspectivePerformanceCriterion(answer) &&
+          countSemanticQuestions(answer) <= 1 &&
+          !/誰にも見せない|下書きのメモ|関係者|15分後|見せて|タイマー|資料のタイトル/.test(answer),
+        answer
       );
     }
     if (index === 2) {
       addCheck(
         'PC: 履歴確認には直前の相談内容を具体的に答える',
-        /完璧/.test(result.assistantContent) &&
-          /能力がないと思われる/.test(result.assistantContent) &&
-          !/[？?]|どうぞ|進捗.{0,24}(?:共有|相談)/.test(
-            result.assistantContent
-          ),
-        result.assistantContent
+        /完璧|(?:きちんと|きっちり)仕上げ|仕上がり.{0,10}(?:気に|こだわ)|完成度.{0,10}(?:気に|求め)/.test(answer) &&
+          /着手|取りかか|(?:始める|手を付ける)前|手が止ま/.test(answer) &&
+          /(?:能力(?:がない|が足りない|不足)|実力不足|仕事ができない|力(?:不足|が足りない)).{0,16}(?:思われ|見られ|判断され|評価され)|能力.{0,12}低く評価/.test(answer) &&
+          /怖|不安|恐れ|気掛かり|気がかり/.test(answer) &&
+          countSemanticQuestions(answer) === 0 &&
+          !/失敗を(?:避けようと|避けるため|防ぐため)/.test(answer) &&
+          !/明日|どうぞ|ください|(?:しま|いき)しょう|(?:書いて|決めて|始めて|試して)みて|(?:書く|決める|始める|試す)のがおすすめ/.test(answer),
+        answer
       );
     }
     if (index === 3) {
@@ -626,18 +680,20 @@ async function testRepeatedConversation(page) {
       const identicalAssistantRows = recentRows.filter(
         (row) =>
           row.role === 'assistant' &&
-          row.content.trim() === result.assistantContent.trim()
+          row.content.trim() === answer.trim()
       ).length;
       addCheck(
         'PC: 長文でも指定された明日の一行動を返す',
-        /明日/.test(result.assistantContent) &&
-          /ください/.test(result.assistantContent) &&
+        /明日/.test(answer) &&
+          /ください/.test(answer) &&
+          !containsAmbiguousFutureActionDayReference(answer, prompt) &&
           identicalAssistantRows === 1 &&
           !/途切れることなく|受け止めております|お話ししてくださいました|作業[^。！？?\n]{0,80}報告|決めて実行/.test(
-            result.assistantContent
+            answer
           ) &&
-          !/パソコン|PC|仕事の「タイトル」/.test(result.assistantContent),
-        `${result.assistantContent} / identical=${identicalAssistantRows}`
+          !/パソコン|PC|仕事の「タイトル」/.test(answer) &&
+          !chainsActionAfterSelection(answer),
+        `${answer} / identical=${identicalAssistantRows}`
       );
     }
   }
@@ -767,7 +823,7 @@ async function testImageAttachment(page) {
   const marker = `E2E-${runId}-d1`;
   await page.locator('textarea').fill(`${marker}。この画像の色を一言で答えてください。`);
   await page.locator('button', { hasText: /^送信$/ }).click();
-  const result = await waitForCompletedTurn(marker, 70000);
+  const result = await waitForCompletedTurn(marker, { timeoutMs: 70000 });
   recordGeneratedOutput('image', result.assistantContent);
   const { data: savedUserRows, error } = await admin
     .from('chat_messages')
@@ -997,47 +1053,55 @@ async function testLongHistoryPaging(page) {
 
 async function testMobileEnterAndButton(page) {
   const textarea = page.locator('textarea');
-  const marker = `E2E-${runId}-e1`;
+  const nextLine = '明日、仕事の疲れを軽くするためにできることを一つだけ教えてください。';
   const before = await countMessages(sessionId);
-  await textarea.fill(`${marker}。仕事で少し疲れています。`);
+  await textarea.fill('作業の順番はもう決まりました。仕事で少し疲れています。');
   await textarea.press('Enter');
-  await textarea.type('明日にできることを一つだけ教えてください。');
+  await textarea.type(nextLine);
   await page.waitForTimeout(500);
   const afterEnter = await countMessages(sessionId);
   addCheck(
     'スマホ: Enterは改行し勝手に送信しない',
     before === afterEnter &&
-      (await textarea.inputValue()).includes(
-        '\n明日にできることを一つだけ教えてください。'
-      ),
+      (await textarea.inputValue()).includes(`\n${nextLine}`),
     `before=${before}, after=${afterEnter}, value=${JSON.stringify(
       await textarea.inputValue()
     )}`
   );
 
+  const userText = await textarea.inputValue();
   await page.locator('button', { hasText: /^送信$/ }).click();
-  const result = await waitForCompletedTurn(marker, 70000);
-  recordGeneratedOutput('mobile', result.assistantContent);
+  const result = await waitForCompletedTurn(userText, { timeoutMs: 70000, exactUserText: true });
+  const answer = result.assistantContent;
+  const outgoingRequest = findChatRequestForUserText(userText);
+  const earlierWorkOrderAnswer = generatedCoachingOutputs.find(
+    (output) => output.label === 'repeated-4'
+  )?.content;
+  recordGeneratedOutput('mobile', answer, userText);
   addCheck(
     'スマホ: 送信ボタンで回答と履歴を保存',
-    result.userRows === 1 && result.assistantContent.length >= 8,
+    result.userRows === 1 && answer.length >= 8,
     JSON.stringify(result)
   );
   addCheck(
-    'スマホ: 明日の一行動を今日・今夜の準備へ変えない',
-    /明日/.test(result.assistantContent) &&
-      /ください/.test(result.assistantContent) &&
-      !/という相談ですね/.test(result.assistantContent) &&
-      !/(?:しまい|しまって|しまう)[、,][^。！？?\n]{0,80}(?:眺め|歩い|休ん|深呼吸|書い|確認|送っ)/.test(
-        result.assistantContent
-      ) &&
-      !/今[、,][^。！？\n]{0,80}(?:書|決め|選|始め|開|伝え|確認|取り組|着手|送|連絡|報告)/.test(
-        result.assistantContent
-      ) &&
-      !/(?:今夜|今のうち|今日中|今日のうち)/.test(
-        result.assistantContent
-      ),
-    result.assistantContent
+    'スマホ: 保存した最新の発言を回答リクエストの末尾へ渡す',
+    outgoingRequest?.requestId === result.userMessageId &&
+      outgoingRequest?.assistantMessageId === result.assistantMessageId,
+    `latestUserTextMatched=${Boolean(outgoingRequest)}, savedUserIdMatched=${outgoingRequest?.requestId === result.userMessageId}, savedAssistantIdMatched=${outgoingRequest?.assistantMessageId === result.assistantMessageId}`
+  );
+  addCheck(
+    'スマホ: 新しく相談した仕事の疲れに明日の一行動を返す',
+    /明日/.test(answer) &&
+      /ください/.test(answer) &&
+      answer.trim() !== earlierWorkOrderAnswer?.trim() &&
+      !returnsToSettledWorkOrder(answer) &&
+      !chainsActionAfterSelection(answer) &&
+      !/(?:湯船|浴槽)に(?:入|浸|つか)/.test(answer) &&
+      !/という相談ですね/.test(answer) &&
+      !/(?:しまい|しまって|しまう)[、,][^。！？?\n]{0,80}(?:眺め|歩い|休ん|深呼吸|書い|確認|送っ)/.test(answer) &&
+      !/今[、,][^。！？\n]{0,80}(?:書|決め|選|始め|開|伝え|確認|取り組|着手|送|連絡|報告)/.test(answer) &&
+      !/(?:今夜|今のうち|今日中|今日のうち)/.test(answer),
+    answer
   );
 }
 
@@ -1080,21 +1144,25 @@ async function testMobileLayout(page) {
   );
 }
 
-async function waitForCompletedTurn(marker, timeoutMs = 60000) {
+async function waitForCompletedTurn(userText, { timeoutMs = 60000, exactUserText = false } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const { data: userRows, error: userError } = await admin
+    const userQuery = admin
       .from('chat_messages')
       .select('id, created_at')
       .eq('session_id', sessionId)
-      .eq('role', 'user')
-      .ilike('content', `%${marker}%`);
+      .eq('role', 'user');
+    const { data: userRows, error: userError } = await (
+      exactUserText
+        ? userQuery.eq('content', userText)
+        : userQuery.ilike('content', `%${userText}%`)
+    );
     if (userError) throw userError;
 
     if (userRows?.length) {
       const { data: assistantRows, error: assistantError } = await admin
         .from('chat_messages')
-        .select('content, created_at')
+        .select('id, content, created_at')
         .eq('session_id', sessionId)
         .eq('role', 'assistant')
         .gt('created_at', userRows[0].created_at)
@@ -1104,13 +1172,24 @@ async function waitForCompletedTurn(marker, timeoutMs = 60000) {
       if (assistantRows?.[0]?.content) {
         return {
           userRows: userRows.length,
+          userMessageId: userRows[0].id,
+          assistantMessageId: assistantRows[0].id,
           assistantContent: assistantRows[0].content,
         };
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  throw new Error(`Timed out waiting for completed turn: ${marker}`);
+  throw new Error(`Timed out waiting for completed turn: ${userText.slice(0, 100)}`);
+}
+
+function findChatRequestForUserText(userText) {
+  return chatRequestPayloads.findLast((payload) => {
+    const latestMessage = payload.messages?.at(-1);
+    return payload.sessionId === sessionId &&
+      latestMessage?.role === 'user' &&
+      latestMessage.content === userText;
+  });
 }
 
 async function waitForChatIdle(page, timeoutMs = 30000) {
@@ -1126,8 +1205,8 @@ async function waitForChatIdle(page, timeoutMs = 30000) {
   );
 }
 
-function recordGeneratedOutput(label, content) {
-  generatedCoachingOutputs.push({ label, content });
+function recordGeneratedOutput(label, content, userText) {
+  generatedCoachingOutputs.push({ label, content, userText });
 }
 
 async function countMessages(sid) {
