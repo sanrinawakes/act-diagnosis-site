@@ -242,7 +242,7 @@ export function evaluateSeededContinuityResponse(name, message) {
   }
   if (name === 'seeded-draft-after-completed-work') {
     add('将来の挨拶だけで解約へ回答済みと扱わない',
-      !/(?:解約|キャンセル)[^。！？?\n]{0,32}受け止め(?:つつ|た(?:こと|意思)|ている(?:こと|意思))/u.test(message));
+      !/(?:解約|キャンセル)[^。！？?\n]{0,32}受け止めつつ[^。！？?\n]{0,40}(?:伝わ|示せ)/u.test(message));
   }
   if (name === 'seeded-already-provided-cancellation-reason' || name === 'seeded-separately-supplied-reason') {
     const questions = message.match(/[^。！？?\n]*(?:[？?]|(?:教えて|説明して)(?:ください|ほしいです)[。]?)/g) || [];

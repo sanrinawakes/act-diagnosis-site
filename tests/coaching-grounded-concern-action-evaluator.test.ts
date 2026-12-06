@@ -91,6 +91,12 @@ describe('seeded draft evaluation preserves what the drafted words say', () => {
       '解約を伝えてきた相手に対して「次回もどうぞよろしくお願いします」と返すと、今回の解約を受け止めつつ、将来の関わりを閉ざさない姿勢が伝わります。');
     expect(checks.find(check => check.label.includes('将来の挨拶'))?.passed).toBe(false);
   });
+
+  it('accepts a request to add a missing acknowledgement to the draft', () => {
+    const checks = evaluateSeededContinuityResponse('seeded-draft-after-completed-work',
+      '解約の申し出を受け止めたことが伝わる一文を添えてください。');
+    expect(checks.every(check => check.passed)).toBe(true);
+  });
 });
 describe('standard action evaluation checks more than length and one move', () => {
   const user = '同時接続テスト4です。明日の朝に始める行動を一つだけ、質問なしで答えてください。';
