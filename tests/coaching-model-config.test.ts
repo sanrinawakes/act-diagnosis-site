@@ -157,6 +157,18 @@ describe('coaching model configuration', () => {
   });
 
   it.each([
+    ['gemini-3.5-flash', 'medium'],
+    ['gemini-3.6-flash', 'low'],
+  ] as const)('preserves explicit sampling and thinking for a brief opening on %s / %s', (model, level) => {
+    process.env.COACHING_TEXT_THINKING_LEVEL = level;
+    getCoachingGeminiModel('Fixture prompt', model, false, 0, '', { useConfiguredThinkingLevel: true });
+
+    expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      generationConfig: expect.objectContaining({ temperature: 0.7, thinkingConfig: { thinkingLevel: level } }),
+    }));
+  });
+
+  it.each([
     '3回前に伝えた締切時刻も踏まえて、今日最初に直す箇所を一つだけ、質問なしで答えてください。',
     '今日最初に直す箇所を一つだけ、質問なしで答えてください。',
     '締切時刻も踏まえて、今日最初にする行動を一つだけ、質問なしで答えてください。',

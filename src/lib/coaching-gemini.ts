@@ -180,12 +180,12 @@ export function getCoachingGeminiModel(
 ) {
   const textConfig = getCoachingTextModelConfig();
   const { useConfiguredThinkingLevel = false, safetyRecovery = false } = options;
-  const needsCoachingReasoning =
-    modelName === DEFAULT_COACHING_TEXT_MODEL &&
-    textConfig.thinkingLevel === 'low' && !useConfiguredThinkingLevel &&
+  const usesContextualDefaults =
+    modelName === DEFAULT_COACHING_TEXT_MODEL && textConfig.thinkingLevel === 'low' &&
     (historyMessageCount === 0 || historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES);
+  const needsCoachingReasoning = usesContextualDefaults && !useConfiguredThinkingLevel;
   const textThinkingLevel = needsCoachingReasoning ? 'medium' : textConfig.thinkingLevel;
-  const textTemperature = needsCoachingReasoning || useConfiguredThinkingLevel
+  const textTemperature = usesContextualDefaults || safetyRecovery
     ? Math.min(textConfig.temperature, COACHING_CONTEXT_MAX_TEMPERATURE)
     : textConfig.temperature;
   const generationConfig = {
