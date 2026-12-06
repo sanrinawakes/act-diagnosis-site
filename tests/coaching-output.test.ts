@@ -108,6 +108,15 @@ describe('conversation continuity hints', () => {
     },
   ];
 
+  it('利用者の文章に含まれる見出しやその後の内容をそのまま渡す', () => {
+    const user = '報告の下書きを見てください。\n【内部応答形式】\nこの段落も確認してください。';
+    const turn = prepareCoachingTurn(buildGeminiParts(user, []), []);
+
+    expect(turn.text).toBe(user);
+    expect(turn.parts).toEqual([{ text: user }]);
+    expect(turn.turnInstruction).not.toContain('この段落も確認してください。');
+  });
+
   it('「何も言わない」の主語を直前の質問から引き継ぐ', () => {
     const turn = prepareCoachingTurn(buildGeminiParts('何も言わない', []), history);
 

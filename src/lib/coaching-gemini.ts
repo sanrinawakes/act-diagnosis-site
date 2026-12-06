@@ -1668,20 +1668,9 @@ async function tryExternalProviderFallback(params: {
 }
 
 function extractTextFromParts(parts: GeminiPart[]) {
-  const combined = parts
+  return parts
     .map((part) => ('text' in part ? part.text : ''))
     .join('\n')
-    .trim();
-
-  return stripInternalResponseStyleHint(combined);
-}
-
-export function stripInternalResponseStyleHint(text: string) {
-  return text
-    .replace(
-      /\n+【内部(?:応答形式|会話継続指示)】[\s\S]*$/u,
-      ''
-    )
     .trim();
 }
 
