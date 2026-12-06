@@ -193,6 +193,7 @@ describe('conversation continuity hints', () => {
       const { turnInstruction: hint } = prepareCoachingTurn(buildGeminiParts(user, []), []);
       expect(hint).toContain('返事の長さだけを指定された時は、その内容を受け取った一文');
       expect(hint).toContain('「考えたくない」を「考えられない」へ変えません');
+      expect(hint).toContain('「ゆっくり休んでください」などの勧めも行動提案になるため添えません');
       expect(hint).toContain('行動や質問を求められた時だけ、それぞれ指定の数を返します');
       expect(hint).toContain('行動を一つ求められた時は、指定された時期と対象に沿う一動作');
     }
