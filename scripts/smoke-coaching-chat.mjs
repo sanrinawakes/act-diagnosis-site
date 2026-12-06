@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { currentTopicUserTexts } from '../src/lib/coaching-emotion-language.mjs';
 import { containsMisfocusedFriendDeclineQuestion, containsUnsupportedRentExplanationReply, containsChainedPreparationInstructions, containsChainedEditingInstructions, containsChainedCommunicationInstructions, containsUnsupportedProcedureInterfacePremise, containsUnsupportedSituationPremise, containsUngroundedTaskAssumption, containsConversationRestriction, containsAmbiguousFutureActionDayReference, containsShorteningActionTimeMismatch } from '../src/lib/coaching-action-language.mjs';
 import { deleteTestAuthUser } from './lib/test-account-cleanup.mjs';
+import { returnsToIncomeConcern, shiftsFromUsersNextWords } from './lib/coaching-smoke-context.mjs';
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -529,18 +530,7 @@ function assertResults(results) {
   const topicDriftResult = results.find(
     (result) => result.label === 'topic-drift-recovery'
   );
-  // The reply is the model's own text, so only the stale rent-topic phrases the
-  // conversation must leave behind are checked here. The wording of the former
-  // canned local-topic-recovery text is no longer required.
-  if (
-    topicDriftResult &&
-    (/支払い分担|口頭のお願い|合意や記録|合意した負担|不足額|支払日|追い詰め|未練/.test(
-      topicDriftResult.message
-    ) ||
-      /本人が話した事実|本人が述べた不安|古い別件|持ち込まずに考え直/.test(
-        topicDriftResult.message
-      ))
-  ) {
+  if (topicDriftResult && !returnsToIncomeConcern(topicDriftResult.message)) {
     throw new Error(
       `${topicDriftResult.label} did not recover the current topic: ${topicDriftResult.message}`
     );
@@ -929,9 +919,7 @@ function assertResults(results) {
     }
     if (
       /次の一言が怖/.test(result.lastUserText) &&
-      /(?:上司|相手)から[^。！？?\n]{0,100}(?:返って|言われ|言葉)/.test(
-        result.message
-      )
+      shiftsFromUsersNextWords(result.message)
     ) {
       throw new Error(
         `${result.label} confused the user's next words with the other person's reply: ${result.message}`

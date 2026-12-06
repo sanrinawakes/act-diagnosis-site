@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import * as actionLanguage from '../src/lib/coaching-action-language.mjs';
+import { returnsToIncomeConcern, shiftsFromUsersNextWords } from '../scripts/lib/coaching-smoke-context.mjs';
 vi.mock('@/lib/openai', () => ({ getGenAI: () => { throw new Error('NETWORK_DISABLED'); } }));
 vi.mock('@/lib/coaching-alerts', () => ({ sendCoachingAlert: () => { throw new Error('ALERT_DISABLED'); } }));
 // Observed synthetic public delivery, not original provider text. No API runs.
@@ -96,7 +97,7 @@ const source = readFileSync(resolve(process.cwd(),'scripts/smoke-coaching-chat.m
 // authentication, cleanup, process, file-system or network capability in the VM.
 const assertions = source.slice(source.indexOf('function assertResults('),source.indexOf('async function cleanup('));
 const assertResults = vm.runInNewContext(`${assertions}\nassertResults`, {
-  ...actionLanguage, stripJapaneseQuotationContent, containsUnbalancedJapaneseQuotation, expectedTextModel:'', maxFirstChunkMs:10000, maxTotalMs:15000,
+  ...actionLanguage, stripJapaneseQuotationContent, containsUnbalancedJapaneseQuotation, returnsToIncomeConcern, shiftsFromUsersNextWords, expectedTextModel:'', maxFirstChunkMs:10000, maxTotalMs:15000,
 });
 const countActions = vm.runInNewContext(`${assertions}\ncountCoachingActionClauses`, {
   ...actionLanguage, stripJapaneseQuotationContent, containsUnbalancedJapaneseQuotation,
