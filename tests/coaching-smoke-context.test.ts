@@ -14,6 +14,7 @@ describe('spoken turn and topic in the production smoke scenarios', () => {
   it('rejects the old rent question and the observed menu of superseded topics', () => {
     expect(returnsToIncomeConcern('お金が入ってこないことですね。支払い分担の合意や記録はありますか？')).toBe(false);
     expect(returnsToIncomeConcern('講座の後悔、学びへの疲れ、お金が入ってこない不安ですね。この3つのうち、どこから話を始めたいですか？')).toBe(false);
+    expect(returnsToIncomeConcern('お金が入ってこない不安もあるのですね。今、その3つの話の中で、一番誰かに聞いてほしいことはどれですか？')).toBe(false);
     expect(returnsToIncomeConcern('お金が入ったのですね。その結果をどう感じますか？')).toBe(false);
   });
 

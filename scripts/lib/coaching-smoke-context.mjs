@@ -10,7 +10,7 @@ export function returnsToIncomeConcern(text) {
 
   return currentIncomeConcern.test(activeReply) &&
     !staleRentTopic.test(activeReply) &&
-    !/ど(?:こ|れ|ちら)から(?:話|始|考)|(?:どれ|どの悩み)を|この[二三2-3]つのうち|追い詰め|未練|本人が(?:話した事実|述べた不安)|持ち込まずに考え直/.test(activeReply);
+    !/ど(?:こ|れ|ちら)から(?:話|始|考)|(?:どれ|どの悩み)を|(?:この|その)[二三2-3]つ(?:のうち|の話の中)|追い詰め|未練|本人が(?:話した事実|述べた不安)|持ち込まずに考え直/.test(activeReply);
 }
 
 export function shiftsFromUsersNextWords(text) {

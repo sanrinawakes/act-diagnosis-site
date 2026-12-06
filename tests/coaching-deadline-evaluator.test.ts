@@ -57,7 +57,7 @@ describe('standard long-continuity deadline semantic gates', () => {
     expect(deadlineChecks('火曜午前10時ですね。どこから始めますか？', 10).some(check => !check.passed)).toBe(true);
   });
   for (const number of [7, 10]) {
-    it.each(['火曜日午前10時', '火曜午前１０時', '火曜午前10時0分'])('preserves equivalent time notation at turn '+number+': %s', time => {
+    it.each(['火曜日午前10時', '火曜午前１０時', '火曜午前10時0分', '火曜日の午前10時'])('preserves equivalent time notation at turn '+number+': %s', time => {
       expect(deadlineChecks(`${time}の締切に向けて、一枚目の利用目的を一文にまとめてください。`, number).every(check => check.passed)).toBe(true);
     });
     it('rejects an actually different time at turn '+number, () => {

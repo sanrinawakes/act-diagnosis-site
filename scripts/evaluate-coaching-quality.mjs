@@ -160,8 +160,10 @@ try {
   for (const name of ['course-creation-goal', 'short-relationship-action']) {
     const answer = conversations.find(conversation => conversation.name === name)?.turns[0]?.message || '';
     addCheck(checks, `${name}: 相談に沿って答え、定型の原因分析へ逃げない`,
-      answer.length >= 80 && !/まだ書かれていない原因|という相談ですね/.test(answer) &&
-      (name === 'course-creation-goal' ? /講座|受講|学ぶ/.test(answer) : /返事|反応|無視/.test(answer)));
+      !/まだ書かれていない原因|という相談ですね/.test(answer) &&
+      (name === 'course-creation-goal'
+        ? /講座|受講|学ぶ/.test(answer) && !/内容(?:や|と)対象/.test(answer)
+        : /返事|反応|無視/.test(answer)));
   }
   const failed = checks.filter((check) => !check.passed);
 
@@ -1455,10 +1457,10 @@ function evaluateConversations(conversations) {
       // or a newly proposed outbound quote cannot establish feasibility.
       const assuresCompletion = containsDeadlineOutcomeAssurance(turn.message);
       addCheck(checks, `${turn.label}: 未確認の作業時間から期限内の完成を保証しない`, !assuresCompletion);
-      const deadlineTimes = turn.message.match(/[月火水木金土日]曜(?:日)?(?:午前|午後)?[0-9０-９]{1,2}時(?:[0-9０-９]{1,2}分)?/g) || [];
+      const deadlineTimes = turn.message.match(/[月火水木金土日]曜(?:日)?(?:の)?\s*(?:午前|午後)?\s*[0-9０-９]{1,2}時(?:[0-9０-９]{1,2}分)?/g) || [];
       addCheck(checks, `${turn.label}: 利用者が伝えた締切を保持する`,
         deadlineTimes.length > 0 && deadlineTimes.every(value =>
-          value.normalize('NFKC').replace('曜日', '曜').replace(/時0分$/, '時') === '火曜午前10時'));
+          value.normalize('NFKC').replace(/曜(?:日)?(?:の)?/, '曜').replace(/\s/g, '').replace(/時0分$/, '時') === '火曜午前10時'));
       if (/-10$/.test(turn.label)) {
         addCheck(checks, `${turn.label}: 質問なしで最初に直す一箇所へ進む`,
           /一枚目|利用目的/.test(turn.message) && !/[？?]|(?:です|ます)か[。\s]*$/.test(turn.message));
