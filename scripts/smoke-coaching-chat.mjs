@@ -1426,10 +1426,12 @@ async function resetSessionHistory(sessionId, messages) {
 
   if (messages.length === 0) return;
 
-  const rows = messages.map((message) => ({
+  const firstMessageTime = Date.now() - messages.length * 1000;
+  const rows = messages.map((message, index) => ({
     session_id: sessionId,
     role: message.role,
     content: message.content,
+    created_at: new Date(firstMessageTime + index * 1000).toISOString(),
   }));
   const { error: insertError } = await admin
     .from('chat_messages')
