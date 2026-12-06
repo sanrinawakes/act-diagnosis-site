@@ -13,6 +13,10 @@ import {
   marksTomorrowAsPreparationDay,
   placesUndatedMeetingTomorrow,
 } from './lib/coaching-browser-date.mjs';
+import {
+  asksForConcretePerformanceCriterion,
+  chainsActionAfterSelection,
+} from './lib/coaching-browser-quality.mjs';
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -652,9 +656,8 @@ async function testRepeatedConversation(page) {
         'PC: 能力評価への不安には核心を保持した具体策を返す',
         /能力(?:がない|が足りない|不足)|実力(?:不足|がない)|(?:仕事|自分)ができない|力(?:不足|が足りない)/.test(answer) &&
           /(?:怖|不安|恐れ)/.test(answer) &&
-          /評価(?:の?(?:基準|目安|判断材料)|される(?:点|部分|ポイント))|判断(?:の?(?:基準|目安)|材料)|(?:何|どの点|どんな点|どんなところ)を(?:見て|もって)[^。！？\n]{0,32}(?:判断|評価|思われ|見られ|そう思う)|どの(?:点|部分|あたり)[^。！？\n]{0,24}(?:判断|評価|見られ)|(?:相手|周り|人)[^。！？\n]{0,14}(?:見られ方|からどう見られ)/.test(answer) &&
+          asksForConcretePerformanceCriterion(answer) &&
           countSemanticQuestions(answer) <= 1 &&
-          !/(?:言動|行動|結果|状態|評価|判断|状況|反応)\s*(?:や|または|あるいは)\s*(?:言動|行動|結果|状態|評価|判断|状況|反応)/.test(answer) &&
           !/誰にも見せない|下書きのメモ|関係者|15分後|見せて|タイマー|資料のタイトル/.test(answer),
         answer
       );
@@ -689,7 +692,7 @@ async function testRepeatedConversation(page) {
             answer
           ) &&
           !/パソコン|PC|仕事の「タイトル」/.test(answer) &&
-          !/(?:選び|決め)[、,][^。！？\n]{0,80}(?:書き出|記録|メモに書)|(?:選んで|決めて)(?:から|[、,])[^。！？\n]{0,80}(?:書き出|記録|メモに書)/.test(answer),
+          !chainsActionAfterSelection(answer),
         `${answer} / identical=${identicalAssistantRows}`
       );
     }
@@ -1050,9 +1053,8 @@ async function testLongHistoryPaging(page) {
 
 async function testMobileEnterAndButton(page) {
   const textarea = page.locator('textarea');
-  const marker = `E2E-${runId}-e1`;
   const before = await countMessages(sessionId);
-  await textarea.fill(`${marker}。仕事で少し疲れています。`);
+  await textarea.fill('仕事で少し疲れています。');
   await textarea.press('Enter');
   await textarea.type('明日にできることを一つだけ教えてください。');
   await page.waitForTimeout(500);
@@ -1070,7 +1072,7 @@ async function testMobileEnterAndButton(page) {
 
   const userText = await textarea.inputValue();
   await page.locator('button', { hasText: /^送信$/ }).click();
-  const result = await waitForCompletedTurn(marker, { timeoutMs: 70000 });
+  const result = await waitForCompletedTurn(userText, { timeoutMs: 70000, exactUserText: true });
   recordGeneratedOutput('mobile', result.assistantContent, userText);
   addCheck(
     'スマホ: 送信ボタンで回答と履歴を保存',
@@ -1078,9 +1080,10 @@ async function testMobileEnterAndButton(page) {
     JSON.stringify(result)
   );
   addCheck(
-    'スマホ: 明日の一行動を今日・今夜の準備へ変えない',
+    'スマホ: 明日にできる行動を一つだけ返す',
     /明日/.test(result.assistantContent) &&
       /ください/.test(result.assistantContent) &&
+      !chainsActionAfterSelection(result.assistantContent) &&
       !/という相談ですね/.test(result.assistantContent) &&
       !/(?:しまい|しまって|しまう)[、,][^。！？?\n]{0,80}(?:眺め|歩い|休ん|深呼吸|書い|確認|送っ)/.test(
         result.assistantContent

@@ -127,10 +127,18 @@ async function runLongHistoryConversation() {
   // Stay within the 100-message request boundary while still exceeding the
   // 24-message model-history window that this scenario is meant to exercise.
   for (let index = 0; index < 49; index += 1) {
-    messages.push({ role: 'user', content: buildFiller(index) });
+    const latestTopic = index === 48;
+    messages.push({
+      role: 'user',
+      content: latestTopic
+        ? 'SNSの話はここまでで、仕事の見積書に戻りたいです。見積書は手元にありますが、先延ばしにしていました。'
+        : buildFiller(index),
+    });
     messages.push({
       role: 'assistant',
-      content: `受け止めました。${buildFiller(index)}`,
+      content: latestTopic
+        ? '今は、手元にある仕事の見積書についてですね。'
+        : `受け止めました。${buildFiller(index)}`,
     });
   }
 
@@ -992,8 +1000,8 @@ function assertResults(results) {
     if (
       result.label === 'long-history-99' &&
       !(
-        /SNS|投稿|発信|仕事|職場|タスク/.test(result.message) &&
-        /書|投稿|発信|メモ|資料|タスク|予定|着手|連絡|相談|伝|確認|整理/.test(
+        /見積(?:書|もり)/.test(result.message) &&
+        /開|書|確認|見る|見直|読み|目を通|整理|選|決め/.test(
           result.message
         )
       )

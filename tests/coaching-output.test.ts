@@ -20,6 +20,7 @@ import {
   stripInternalResponseStyleHint,
 } from '../src/lib/coaching-gemini';
 import {
+  coachingConversationPriorityPrompt,
   getCoachingSystemPrompt,
   getContextualizedPrompt,
 } from '../src/data/coaching-system-prompt';
@@ -85,6 +86,15 @@ describe('coaching runtime prompt', () => {
     expect(prompt).toContain('非表示の参考情報');
     expect(prompt).toContain('安心や安全');
     expect(prompt.length).toBeLessThan(6500);
+  });
+
+  it('回答後の質問や行動を無料版・プロバイダー共通の追加指示でも必須にしない', () => {
+    for (const prompt of [coachingConversationPriorityPrompt, COACHING_RESPONSE_SPEED_INSTRUCTION]) {
+      expect(prompt).toContain('直接答えて終える');
+      expect(prompt).not.toContain('最後を必ず');
+      expect(prompt).not.toContain('120字未満');
+      expect(prompt).not.toContain('次の一手は質問一つ');
+    }
   });
 });
 
