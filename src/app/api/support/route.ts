@@ -195,7 +195,7 @@ export async function POST(request: NextRequest) {
       if (attachmentFiles.length > 0) {
         uploadedAttachments = await uploadImageAttachments({
           files: attachmentFiles,
-          folder: `support/${ticket.id}`,
+          folder: `support/${ticket.id}/form`,
           supabaseUrl,
           serviceRoleKey: supabaseServiceRoleKey,
         });

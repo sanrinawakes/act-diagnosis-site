@@ -4,15 +4,13 @@ import { uploadImageAttachments } from '@/lib/server-attachments';
 import { createServerClient } from '@/lib/supabase-server';
 import {
   ATTACHMENT_BUCKET,
+  getSupportAttachmentTicketId,
   isSafeAttachmentPath,
   SIGNED_URL_EXPIRES_IN,
 } from '@/lib/attachments';
 import { hasAllowedRequestOrigin } from '@/lib/request-origin';
 
 export const runtime = 'nodejs';
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function createAttachmentAdminClient(supabaseUrl: string, serviceRoleKey: string) {
   return createClient(supabaseUrl, serviceRoleKey, {
@@ -161,18 +159,18 @@ async function canReadAttachment({
   userId: string;
   path: string;
 }) {
-  const directPrefixes = [`chat/${userId}/`, `support/${userId}/`];
-  if (directPrefixes.some((prefix) => path.startsWith(prefix))) return true;
-
-  const ticketMatch = /^support\/([0-9a-f-]{36})\/inbound\//i.exec(path);
-  if (ticketMatch && UUID_PATTERN.test(ticketMatch[1])) {
+  const ticketId = getSupportAttachmentTicketId(path);
+  if (ticketId) {
     const { data: ticket, error } = await adminClient
       .from('support_tickets')
       .select('user_id')
-      .eq('id', ticketMatch[1])
+      .eq('id', ticketId)
       .maybeSingle();
     if (error) throw error;
     if (ticket?.user_id === userId) return true;
+  } else {
+    const directPrefixes = [`chat/${userId}/`, `support/${userId}/`];
+    if (directPrefixes.some((prefix) => path.startsWith(prefix))) return true;
   }
 
   const { data: profile, error: profileError } = await adminClient

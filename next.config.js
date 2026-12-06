@@ -15,7 +15,8 @@ const nextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=()',
+            // Coaching can open through client navigation from any app document.
+            value: 'camera=(), microphone=(self), geolocation=()',
           },
         ],
       },

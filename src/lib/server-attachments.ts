@@ -57,7 +57,13 @@ export async function uploadImageAttachments({
     for (const file of files) {
       const extension = fileExtensionFromMimeType(file.type);
       const safeName = sanitizeFileName(file.name);
-      const path = `${folder}/${crypto.randomUUID()}-${safeName}.${extension}`;
+      const id = crypto.randomUUID();
+      const namedKey = `${id}-${safeName}.${extension}`;
+      // Keep compatible keys for safe names. Other filenames are only display labels.
+      const objectKey = /^[A-Za-z0-9._!$&'()+,;=@-]+$/.test(namedKey) && !namedKey.includes('..')
+        ? namedKey
+        : `${id}.${extension}`;
+      const path = `${folder}/${objectKey}`;
       const buffer = Buffer.from(await file.arrayBuffer());
 
       const { error: uploadError } = await supabase.storage

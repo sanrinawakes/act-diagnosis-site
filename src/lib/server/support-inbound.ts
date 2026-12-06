@@ -150,7 +150,11 @@ async function storeInboundAttachment(params: {
     /[^A-Za-z0-9_-]/g,
     '-'
   );
-  const path = `support/${params.ticketId}/inbound/${safeEmailId}/${safeAttachmentId}-${baseName}.${extension}`;
+  // Keep the existing key when it is valid so webhook retries remain idempotent.
+  const suffix = /^[A-Za-z0-9._!$&'()+,;=@-]*$/.test(baseName)
+    ? `-${baseName}`
+    : '';
+  const path = `support/${params.ticketId}/inbound/${safeEmailId}/${safeAttachmentId}${suffix}.${extension}`;
 
   const { error: uploadError } = await params.adminClient.storage
     .from(ATTACHMENT_BUCKET)
