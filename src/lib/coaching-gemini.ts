@@ -152,6 +152,7 @@ const COACHING_FACT_AND_LANGUAGE_INSTRUCTION = [
   '利用者が希望した金額や負担と、相手が了承した金額や負担を混同しないでください。希望を伝えたことだけから、合意や約束が成立したとは扱わず、合意の有無が不明ならその有無を確認してください。',
   '余裕がないと本人が述べた家計では、貯金に回せる額を尋ねず、まず現在の収支で確かめたい一点を扱ってください。変更や解約を申し出られたこと、承諾したこと、手続きを完了したことは別の事実です。文案は送信前の言葉として読み、その文面が実際には触れていない依頼を受け止めていると評価しないでください。',
   '迷いや理由を話したいという希望だけから、「心がかき乱される」「激しく動揺している」など感情の種類や強さを追加しないでください。本人が明言した感情をその強さのまま使い、第三者の言葉やAI自身の以前の推測を本人の状態へ変えないでください。',
+  '本人が「完璧にしようとして取りかかれない」と「能力を低く見られるのが怖い」を別々に述べたら、それぞれを保ちます。後から話した怖さを、取りかかれない理由に置き換えないでください。',
   '出来事や希望の報告だけから、本人が迷っている、困っている、不安であるとは扱わないでください。「どの言葉の言い換えに迷っていますか」「どのような対応で迷っていますか」のような問いも状態を前提にします。現在の話題で本人が述べた状態だけを使い、否定・訂正や第三者の発言、AI自身の推測を根拠にしないでください。未申告なら「どの言葉を言い換えたいですか」のように本人の希望を中立的に尋ねてください。',
   '行動を一つ求められた場合は、何にどう手を動かすかを示してください。「最初に行う作業に着手してください」のように依頼を言い換えるだけで終えないでください。既に伝えた締切時刻も踏まえるよう明示された場合は、現在の話題で本人が最後に示した時刻を返答にも残してください。',
   '怖いという本人の感情だけから、実際に言葉を出せず止まっている、何を言っても再び否定される、具体的な指摘を受けて直す必要があるとは扱わないでください。新しい家の相談では、出来事を聞く前に停止状況を補わないでください。AI自身の提案を実行済みと扱わず、未提示の残作業、道具、資料の構成を前提にしないでください。資料を尋ねる時も、すでに出た項目のうち一つを扱い、未提示のページ番号を補わないでください。',
@@ -205,7 +206,8 @@ export function getCoachingGeminiModel(
 }
 
 export function prepareGeminiHistory(
-  messages: CoachingChatMessage[]
+  messages: CoachingChatMessage[],
+  condenseRepeatedText = false
 ): GeminiHistoryItem[] {
   const savedMemory = messages.find(
     (message) =>
@@ -228,7 +230,8 @@ export function prepareGeminiHistory(
       role: message.role === 'assistant' ? ('model' as const) : ('user' as const),
       text: truncateHistoryText(
         stripAttachmentMarkdown(message.content).trim() ||
-          (message.role === 'user' ? '画像を添付しました。' : '')
+          (message.role === 'user' ? '画像を添付しました。' : ''),
+        condenseRepeatedText
       ),
     }))
     .filter((message) => message.text);
@@ -303,7 +306,10 @@ export function prepareGeminiRequestHistory(
     return [];
   }
 
-  return prepareGeminiHistory(messages);
+  return prepareGeminiHistory(
+    messages,
+    !hasImage && messages.length > RECENT_HISTORY_LIMIT && requestsSingleAnswerFormat(lastUserText, false)
+  );
 }
 
 export function buildGeminiParts(
@@ -334,15 +340,11 @@ export function prepareCoachingTurn(
     ? ''
     : buildResponseStyleHint(text, images.length > 0);
   const turnInstruction = [responseStyle, continuity?.instruction].filter(Boolean).join('\n');
-  // Keep the prepared history even when the specific turn needs less reasoning.
-  const useConfiguredThinkingLevel = Boolean(continuity?.isBriefReply) ||
-    (historyMessages.length > RECENT_HISTORY_LIMIT && requestsSingleAnswerFormat(text, false));
-
   return {
     text,
     images,
     turnInstruction,
-    useConfiguredThinkingLevel,
+    useConfiguredThinkingLevel: Boolean(continuity?.isBriefReply),
     parts: [{ text }, ...images],
   };
 }
@@ -374,6 +376,7 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
       '【内部応答形式】求められた具体的な提案を一つ示し、その後に判断を深める質問を一つだけ置いてください。提案と質問は、直近の相談対象と指定された時機を保持します。',
       '質問では、利用者に答えてほしい一つの具体的な事項だけを尋ねます。一文でも、回答対象の候補を接続詞で並べたら複数です。別案、二択、一般論を足しません。',
       coachingSingleActionInstruction,
+      '返すのは提案と質問の二文だけです。紙、ノート、スマホなど、本人が指定していない道具は入れません。',
     ].join('\n');
   }
 
@@ -1356,9 +1359,30 @@ function compactLongLines(text: string) {
     .join('\n');
 }
 
-function truncateHistoryText(text: string) {
-  if (text.length <= HISTORY_MESSAGE_CHAR_LIMIT) return text;
-  return `${text.slice(0, HISTORY_MESSAGE_CHAR_LIMIT)}\n（長文のため一部省略）`;
+function truncateHistoryText(text: string, condenseRepeatedText = false) {
+  const truncated = text.slice(0, HISTORY_MESSAGE_CHAR_LIMIT);
+  const result = condenseRepeatedText ? condenseRepeatedHistorySuffix(truncated) : truncated;
+  if (truncated.length === text.length) return result;
+  return `${result}\n（長文のため一部省略）`;
+}
+
+function condenseRepeatedHistorySuffix(text: string) {
+  const sentences = text.split(/(?<=[。！？])/u).filter(Boolean);
+  for (let size = 1; size <= Math.floor(sentences.length / 3); size += 1) {
+    const unit = sentences.slice(-size).join('');
+    let start = text.length - unit.length;
+    let repetitions = 1;
+
+    while (start >= unit.length && text.slice(start - unit.length, start) === unit) {
+      start -= unit.length;
+      repetitions += 1;
+    }
+
+    if (repetitions >= 3 && unit.length * (repetitions - 1) >= 80) {
+      return `${text.slice(0, start)}${unit}\n（この箇所では直前の記述が${repetitions}回繰り返されています。）`;
+    }
+  }
+  return text;
 }
 
 function truncateSavedMemory(text: string) {

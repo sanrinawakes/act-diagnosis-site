@@ -261,6 +261,26 @@ describe('conversation continuity hints', () => {
 });
 
 describe('prepareGeminiHistory', () => {
+  it('長い会話の短い依頼では、同一文の繰り返しを回数付きで保持する', () => {
+    const repetition = 'この文章を読み返して説明資料の内容を確認するつもりです。時間はまだ決めていません。';
+    const prefix = '資料の最初には、利用目的を載せます。';
+    const original = `${prefix}${repetition.repeat(5)}`;
+    const history = Array.from({ length: 10 }, (_, index) => [
+      { role: 'user' as const, content: `以前の話題${index}です。` },
+      { role: 'assistant' as const, content: `話題${index}についての返答です。` },
+    ]).flat();
+    history.push({ role: 'user', content: original });
+    history.push({ role: 'assistant', content: '資料の相談を続けます。' });
+
+    const concise = prepareGeminiRequestHistory(history, buildGeminiParts('明日することを一つだけ教えてください。', []));
+    expect(concise.at(-2)?.parts[0].text).toBe(`${prefix}${repetition}\n（この箇所では直前の記述が5回繰り返されています。）`);
+    expect(concise.at(-1)?.parts[0].text).toBe(history.at(-1)?.content);
+    expect(history.at(-2)?.content).toBe(original);
+
+    const comprehensive = prepareGeminiRequestHistory(history, buildGeminiParts('これまでの資料全体を振り返ってください。質問は不要です。', []));
+    expect(comprehensive.at(-2)?.parts[0].text).toBe(original);
+  });
+
   it('100件超の会話では直近20件を各2000文字まで保持する', () => {
     const messages = Array.from({ length: 120 }, (_, index) => ({
       role: (index % 2 === 0 ? 'user' : 'assistant') as

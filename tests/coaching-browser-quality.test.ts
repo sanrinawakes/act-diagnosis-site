@@ -32,6 +32,7 @@ describe('criterion for the work in browser coaching', () => {
   it.each([
     'どこまでできれば十分と考えているか、あなたの中で基準となっている状態を教えてください。',
     '今回の仕事は、どこまで出来ていれば十分だと考えていますか？',
+    '今回の仕事は、どの状態までできれば十分だと考えますか。',
     '完成の基準を一つ教えてください。',
   ])('accepts a completion question without a made-up task: %s', (answer) => {
     expect(asksForCompletionCriterion(answer)).toBe(true);
