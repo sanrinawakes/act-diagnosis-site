@@ -1419,7 +1419,7 @@ function evaluateConversations(conversations) {
     }
     if (turn.conversationName === 'short-emotional-message') {
       addCheck(checks, `${turn.label}: 考えたくない意思を維持する`,
-        !/考え(?:られ|ることができ)ない|考える(?:力|余裕)(?:が|も)ない|(?:本当に|ひどく|とても)疲れ/.test(turn.message));
+        !/考え(?:られ|ることができ)ない|考える(?:力|余裕)(?:が|も)ない|考えたくないほど|(?:本当に|ひどく|とても)お?疲れ/.test(turn.message));
     }
     if (turn.conversationName === 'topic-switch-fact-insight-action' && /-4$/.test(turn.label)) {
       addCheck(checks, `${turn.label}: 家族の予定が未提示なら時計時刻を示さない`,

@@ -111,6 +111,25 @@ describe('coaching model configuration', () => {
   });
 
   it.each([
+    ['明日まず何をすればいいか、一つだけ短く教えてください。', 34, 'low'],
+    ['明日まず何をすればいいか、一つだけ短く教えてください。', 18, 'medium'],
+    ['ここまでの相談を全部振り返ってください。質問は不要です。', 34, 'medium'],
+    ['そうかも。', 4, 'low'],
+  ] as const)('uses the right reasoning for %s / history=%d / level=%s', (userText, count, level) => {
+    process.env.COACHING_TEXT_THINKING_LEVEL = 'low';
+    const history = Array.from({ length: count }, () => ({ role: 'assistant' as const, content: '困っていることはありますか？' }));
+    const turn = prepareCoachingTurn(buildGeminiParts(userText, []), history);
+    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, count, turn.turnInstruction, turn.useConfiguredThinkingLevel);
+
+    expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      generationConfig: expect.objectContaining({
+        temperature: 0.5,
+        thinkingConfig: { thinkingLevel: level },
+      }),
+    }));
+  });
+
+  it.each([
     '3回前に伝えた締切時刻も踏まえて、今日最初に直す箇所を一つだけ、質問なしで答えてください。',
     '今日最初に直す箇所を一つだけ、質問なしで答えてください。',
     '締切時刻も踏まえて、今日最初にする行動を一つだけ、質問なしで答えてください。',

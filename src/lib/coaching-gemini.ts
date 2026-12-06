@@ -171,16 +171,17 @@ export function getCoachingGeminiModel(
   modelName = getCoachingTextModelConfig().model,
   isImageRequest = false,
   historyMessageCount = 0,
-  turnInstruction = ''
+  turnInstruction = '',
+  useConfiguredThinkingLevel = false
 ) {
   const textConfig = getCoachingTextModelConfig();
-  // Give the model room to establish the topic and to reconcile an ongoing conversation.
-  const needsCoachingReasoning =
+  const usesContextualTextSettings =
     modelName === DEFAULT_COACHING_TEXT_MODEL &&
     textConfig.thinkingLevel === 'low' &&
     (historyMessageCount === 0 || historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES);
+  const needsCoachingReasoning = usesContextualTextSettings && !useConfiguredThinkingLevel;
   const textThinkingLevel = needsCoachingReasoning ? 'medium' : textConfig.thinkingLevel;
-  const textTemperature = needsCoachingReasoning
+  const textTemperature = usesContextualTextSettings
     ? Math.min(textConfig.temperature, COACHING_CONTEXT_MAX_TEMPERATURE)
     : textConfig.temperature;
   const generationConfig = {
@@ -333,8 +334,17 @@ export function prepareCoachingTurn(
     ? ''
     : buildResponseStyleHint(text, images.length > 0);
   const turnInstruction = [responseStyle, continuity?.instruction].filter(Boolean).join('\n');
+  // Keep the prepared history even when the specific turn needs less reasoning.
+  const useConfiguredThinkingLevel = Boolean(continuity?.isBriefReply) ||
+    (historyMessages.length > RECENT_HISTORY_LIMIT && requestsSingleAnswerFormat(text, false));
 
-  return { text, images, turnInstruction, parts: [{ text }, ...images] };
+  return {
+    text,
+    images,
+    turnInstruction,
+    useConfiguredThinkingLevel,
+    parts: [{ text }, ...images],
+  };
 }
 
 const COACHING_REQUESTED_ANSWER_INSTRUCTION =
@@ -370,6 +380,7 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
   if (requestsRestWithoutQuestions(text)) {
     return [
       '【内部応答形式】疲れの報告だけを受けた時や、疲れを伝えて返事の長さだけを指定された時は、その内容を受け取った一文で終えます。本人の表現の強さを保ち、「考えたくない」を「考えられない」へ変えません。',
+      '疲れと考えたくない気持ちが別に述べられたら、どちらか一つを拾います。「疲れすぎて」「本当にお疲れ」「何も考えたくないほど」など、本人が示していない程度や因果を付け足しません。',
       '休みたい意思は本人が明言した時に尊重します。疲れの報告だけなら、「ゆっくり休んでください」などの勧めも行動提案になるため添えません。',
       '行動や質問を求められた時だけ、それぞれ指定の数を返します。行動を一つ求められた時は、指定された時期と対象に沿う一動作を答えます。',
     ].join('\n');
@@ -381,7 +392,7 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
       '長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します。短い相談の整理には、二択や進行の宣言を添えず、具体的な一点を一問で尋ねます。',
       COACHING_REQUESTED_ANSWER_INSTRUCTION,
       '行動を一つ求められた時は、指定された時間帯に利用者が実行する動詞を一つにします。選ぶことと記録することを同じ文に書いても二動作です。記録する対象が未選択なら選ぶ動作だけを返します。実行できる一動作を一文で書き、すでに済んだ準備、依頼を言い直す前置き、追加の質問は添えません。',
-      '見積書や資料が手元にあるとだけ確認できている場合は、まだ作成・記入する書類か、届いて確認する書類かは不明です。金額や編集箇所を補わず、まず文書の内容を変えない一動作を選びます。',
+      '見積書や資料が手元にあるとだけ確認できている場合は、まだ作成・記入する書類か、届いて確認する書類かは不明です。金額、宛名や欄の位置、編集箇所を補わず、まず文書の内容を変えない一動作を選びます。',
       '話す直前の行動を求められ、本人が文案を使えそうだと答えていたら、すでに了承された言葉をそのまま尊重します。読み返す道具を必須にせず、そのタイミングでできる一動作だけ返します。後で決めたいという判断は先回りしません。',
       '疲れを和らげる方法を一つ求められたら、指定の日に勤務の有無、場所、設備、持ち物を問わず実行できる、小さな体の動きか短い休息を一つ提案します。以前の仕事を終えることを条件にしません。',
     ].join('\n');
@@ -490,9 +501,9 @@ function buildConversationContinuityHint(
 
   if (asksCoachToAnswer) {
     instructions.push(
-      '- 今回は追加質問を返さず、確認済みの事実に直接つながる具体的な答えを一つだけ示す。',
+      '- 今回は追加質問を返さず、確認済みの事実に直接つながる具体的な答えを一文で示す。背景やほかの案の比較を書かない。',
       coachingSingleActionInstruction,
-      '- 支払いの条件や合意が不明なら、別案を求められても支払い停止、引落口座の切替、契約の名義変更は答えに含めない。本人が既に把握している実支払額の記録や、中立な専門窓口への具体的な一点の相談から、すでに提案したものを除いて一動作を選ぶ。資料を誰かに渡したり、金額を確認してから続けて記録するよう求めたりしない。選んだ一動作だけを一文で答える。'
+      '- 支払いの条件や合意が不明なら、別案を求められても支払い停止、引落口座の切替、契約の名義変更は答えに含めない。本人が既に把握している実支払額の記録と、中立な専門窓口への具体的な一点の相談だけを候補にする。すでに提案したものを除いて一動作を選ぶ。確認と記録を続けて求めない。選ばなかった案には触れず、選んだ行動だけを一文で答える。'
     );
   }
 
@@ -554,7 +565,8 @@ export async function generateCoachingText(params: {
         modelName,
         isImageRequest,
         params.historyMessages.length,
-        turn.turnInstruction
+        turn.turnInstruction,
+        turn.useConfiguredThinkingLevel
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -811,7 +823,8 @@ export function createJsonLineStream(params: {
             modelName,
             isImageRequest,
             params.historyMessages.length,
-            turn.turnInstruction
+            turn.turnInstruction,
+            turn.useConfiguredThinkingLevel
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(
@@ -1868,13 +1881,13 @@ export function buildUrgentSafetyResponse(text: string) {
   ].join('\n\n');
 }
 
-function requestsSingleAnswerFormat(text: string) {
+function requestsSingleAnswerFormat(text: string, includeNoQuestionRequests = true) {
   const withoutRepeatedQuestionComplaint = text
     .replace(/同じ質問(?:は|を)?(?:しない|しないで|不要)/g, '')
     .replace(/(?:一つ|ひとつ|1つ)(?:隣|前|後ろ|横|上|下|先)/g, '');
-  return /(?:(?:一つ|ひとつ|1つ)(?:だけ)?.{0,24}(?:教|提案|答|挙|示|伝|お願)|(?:教|提案|答|挙|示|伝|お願).{0,24}(?:一つ|ひとつ|1つ)(?:だけ)?|一言(?:だけ|で)|最初の一言|質問(?:は|を)?(?:なし|不要|しない)|短く(?:答|教|返))/.test(
+  return /(?:(?:一つ|ひとつ|1つ)(?:だけ)?.{0,24}(?:教|提案|答|挙|示|伝|お願)|(?:教|提案|答|挙|示|伝|お願).{0,24}(?:一つ|ひとつ|1つ)(?:だけ)?|一言(?:だけ|で)|最初の一言|短く(?:答|教|返))/.test(
     withoutRepeatedQuestionComplaint
-  );
+  ) || (includeNoQuestionRequests && /質問(?:は|を)?(?:なし|不要|しない)/.test(withoutRepeatedQuestionComplaint));
 }
 
 function requestsDirectWording(text: string) {
