@@ -167,13 +167,24 @@ describe('conversation continuity hints', () => {
   });
 
   it('短さだけの指定を行動提案の依頼に変えない', () => {
-    const user = '今日は少し疲れました。短く返してください。';
+    const user = 'その言葉を聞いて少し残念でした。短く返してください。';
     const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
 
     expect(hint).toContain('受け取った内容を一文で返し、行動を勧めない');
-    expect(hint).toContain('既に求められた内容と数を保って');
+    expect(hint).toContain('前の答えの短縮なら、余計な語を削り、内容と数を保って');
     expect(hint).not.toContain('資料を開いて確認する');
     expect(stripInternalResponseStyleHint(hint)).toBe(user);
+  });
+
+  it('疲れの報告への短い返事と明示された行動の依頼を同じものとして扱わない', () => {
+    for (const user of [
+      '今日は少し疲れました。短く返してください。',
+      '今日は少し疲れました。明日できることを一つ教えてください。',
+    ]) {
+      const hint = buildGeminiParts(user, []).map(part => ('text' in part ? part.text : '')).join('\n');
+      expect(hint).toContain('返事の長さだけを指定された時は、その内容を受け取った一文');
+      expect(hint).toContain('行動を明示的に求めた時は指定された時期と対象に沿う一動作');
+    }
   });
 
   it('一つの行動を頼まれた時は準備と後続の動作まで数える指示を直近の入力に添える', () => {
