@@ -127,6 +127,7 @@ describe('coaching model configuration', () => {
 
   it.each([
     ['仕事のことでちょっと落ち込んでいます。', 'low'],
+    ['会議で提案を最後まで聞かず却下されて、腹が立ちました。準備時間を軽く扱われたことが嫌です。', 'medium'],
     ['明日の朝にできることを一つだけ教えてください。', 'medium'],
     ['断る最初の一言はどうすればいいですか？', 'medium'],
   ] as const)('uses the right reasoning for the opening %s', (userText, level) => {
