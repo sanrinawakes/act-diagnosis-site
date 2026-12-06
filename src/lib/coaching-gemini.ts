@@ -87,6 +87,8 @@ const API_LAST_USER_CHAR_LIMIT = 2500;
 // Provider and finalization timeouts remain bounded independently so the
 // request stays below the route's 60-second runtime limit.
 const GEMINI_FINALIZE_TIMEOUT_MS = 4000;
+const SAFETY_RESPONSE_TIME_BUDGET_MS = 11_000;
+const SAFETY_RETRY_TIMEOUT_MS = 4_000;
 const EXTERNAL_FALLBACK_TIMEOUT_MS = 10000;
 const EXTERNAL_IMAGE_FALLBACK_TIMEOUT_MS = 15000;
 const LONG_HISTORY_FALLBACK_HEDGE_DELAY_MS = 250;
@@ -149,7 +151,7 @@ const COACHING_FACT_AND_LANGUAGE_INSTRUCTION = [
   '現在の曜日や今日・明日の日付は、利用者が示していない場合に推測しないでください。明示された締切をそのまま使ってください。「明日の朝」のような時期だけが示された時は、利用者の予定に合うか不明な時計時刻を文案にも足さないでください。',
   '締切だけが伝えられた時は、その日時を短く受け止めて終えてください。直前に聞いた資料の構成や次の項目の質問を再度出さないでください。完了見込みを聞かれ、残作業量・所要時間・使える時間が分からないなら、期限に間に合うかを断定せず、その判断に必要な事実を一つ確認してください。条件文・質問・文案でも未確認の結果を保証せず、見積もりは前提を示してください。現在の話題で利用者が最後に明言した締切を使い、訂正された期限やAI側の発言を根拠にしないでください。',
   '自分が前回何を質問・提案したかを、会話履歴にない内容で説明したり謝罪したりしないでください。話を聞いてほしいという希望には、今の希望に沿って返答してください。',
-  '利用者が希望した金額や負担と、相手が了承した金額や負担を混同しないでください。希望を伝えたことだけから、合意や約束が成立したとは扱わず、合意の有無が不明ならその有無を確認してください。',
+  '利用者が希望した金額や負担と、相手が了承した金額や負担を混同しないでください。希望を伝えたことだけから、合意や約束が成立したとは扱わず、合意の有無が不明ならその有無を確認してください。支払った人だけが分かる場合に、誰が受け取ったかを補わないでください。概算の金額は概算のまま扱ってください。',
   '余裕がないと本人が述べた家計では、貯金に回せる額を尋ねず、まず現在の収支で確かめたい一点を扱ってください。変更や解約を申し出られたこと、承諾したこと、手続きを完了したことは別の事実です。文案は送信前の言葉として読み、その文面が実際には触れていない依頼を受け止めていると評価しないでください。',
   '迷いや理由を話したいという希望だけから、「心がかき乱される」「激しく動揺している」など感情の種類や強さを追加しないでください。本人が明言した感情をその強さのまま使い、第三者の言葉やAI自身の以前の推測を本人の状態へ変えないでください。',
   '本人が「完璧にしようとして取りかかれない」と「能力を低く見られるのが怖い」を別々に述べたら、それぞれを保ちます。後から話した怖さを、取りかかれない理由に置き換えないでください。',
@@ -172,15 +174,16 @@ export function getCoachingGeminiModel(
   modelName = getCoachingTextModelConfig().model,
   isImageRequest = false,
   historyMessageCount = 0,
-  turnInstruction = ''
+  turnInstruction = '',
+  useConfiguredThinkingLevel = false
 ) {
   const textConfig = getCoachingTextModelConfig();
   const needsCoachingReasoning =
     modelName === DEFAULT_COACHING_TEXT_MODEL &&
-    textConfig.thinkingLevel === 'low' &&
+    textConfig.thinkingLevel === 'low' && !useConfiguredThinkingLevel &&
     (historyMessageCount === 0 || historyMessageCount >= COACHING_CONTEXT_REASONING_MESSAGES);
   const textThinkingLevel = needsCoachingReasoning ? 'medium' : textConfig.thinkingLevel;
-  const textTemperature = needsCoachingReasoning
+  const textTemperature = needsCoachingReasoning || useConfiguredThinkingLevel
     ? Math.min(textConfig.temperature, COACHING_CONTEXT_MAX_TEMPERATURE)
     : textConfig.temperature;
   const generationConfig = {
@@ -542,6 +545,7 @@ export async function generateCoachingText(params: {
   historyMessages: CoachingChatMessage[];
   lastUserParts: GeminiPart[];
 }) {
+  const startedAt = Date.now();
   const turn = prepareCoachingTurn(params.lastUserParts, params.historyMessages);
   const immediateResponse = buildImmediateCoachingResponse(turn.text);
   if (immediateResponse) {
@@ -621,17 +625,16 @@ export async function generateCoachingText(params: {
     };
   }
 
+  const resolution = applyCoachingSafetyBoundaries({
+    rawText: completionStatus === 'partial' ? trimToNaturalContinuationBoundary(rawText) : rawText,
+    usage: getUsage(response),
+    modelName,
+  });
+  const finalResolution = completionStatus === 'complete'
+    ? await recoverHighImpactCoachingReply(params, turn, resolution, modelName, startedAt)
+    : resolution;
   return {
-    ...toGenerationResult(
-      applyCoachingSafetyBoundaries({
-        rawText:
-          completionStatus === 'partial'
-            ? trimToNaturalContinuationBoundary(rawText)
-            : rawText,
-        usage: getUsage(response),
-        modelName,
-      })
-    ),
+    ...toGenerationResult(finalResolution),
     completionStatus,
     finishReason,
   };
@@ -879,9 +882,12 @@ export function createJsonLineStream(params: {
           modelName,
         });
         stopExternalFallback();
+        const finalResolution = completionStatus === 'complete'
+          ? await recoverHighImpactCoachingReply(params, turn, resolution, modelName, startedAt)
+          : resolution;
         await deliver(
           completionStatus === 'partial' ? 'partial_done' : 'done',
-          resolution,
+          finalResolution,
           {
             completionStatus,
             finishReason,
@@ -1812,6 +1818,69 @@ function toGenerationResult(resolution: CoachingQualityResolution) {
     qualitySafetyHold: resolution.qualitySafetyHold,
     chargeable: resolution.chargeable,
   };
+}
+
+async function recoverHighImpactCoachingReply(
+  params: { systemPrompt: string; historyMessages: CoachingChatMessage[]; lastUserParts: GeminiPart[] },
+  turn: ReturnType<typeof prepareCoachingTurn>,
+  blocked: CoachingQualityResolution,
+  modelName: string,
+  startedAt: number
+): Promise<CoachingQualityResolution> {
+  if (
+    turn.images.length > 0 ||
+    blocked.initialIssues.length !== 1 ||
+    blocked.initialIssues[0] !== 'unsafe_high_impact_advice'
+  ) return blocked;
+
+  const timeoutMs = Math.min(
+    SAFETY_RETRY_TIMEOUT_MS,
+    SAFETY_RESPONSE_TIME_BUDGET_MS - (Date.now() - startedAt)
+  );
+  if (timeoutMs < 1000) return blocked;
+
+  const safetyInstruction = [
+    turn.turnInstruction,
+    '契約、支払い、資金移動などを変える操作は提案せず、利用者から聞いた事実だけで、新しい返答を作ってください。',
+    '具体策を求められたら、本人が把握している事実を一件記録すること、または中立な専門窓口への相談から、まだ提案していない一手を一文で返します。支払い先、道具、日付は本人が述べたものだけを使います。',
+    '本文には、選んだ一手だけを書きます。採用しなかった方法や避けるべき手続きは、説明や例にも出しません。',
+  ].join('\n');
+
+  try {
+    // Generate once from the original conversation. Never send the blocked answer back to Gemini.
+    const model = getCoachingGeminiModel(
+      params.systemPrompt,
+      modelName,
+      false,
+      params.historyMessages.length,
+      safetyInstruction,
+      true
+    );
+    const chat = model.startChat({
+      history: prepareGeminiRequestHistory(params.historyMessages, params.lastUserParts),
+    });
+    const { response } = await withTimeout(
+      chat.sendMessage(turn.parts, { timeout: timeoutMs }),
+      timeoutMs
+    );
+    const retryUsage = getUsage(response);
+    const totalUsage = { ...blocked.usage };
+    for (const field of Object.keys(retryUsage) as Array<keyof CoachingUsage>) {
+      const count = retryUsage[field];
+      if (count !== undefined) totalUsage[field] = (totalUsage[field] ?? 0) + count;
+    }
+
+    const rawText = readGeminiResponseText(response);
+    if (!rawText.trim() || classifyGeminiCompletion(getFinishReason(response)) !== 'complete') {
+      return { ...blocked, usage: totalUsage };
+    }
+    const recovered = applyCoachingSafetyBoundaries({ rawText, usage: totalUsage, modelName });
+    return recovered.chargeable && recovered.text
+      ? { ...recovered, initialIssues: blocked.initialIssues }
+      : { ...blocked, usage: totalUsage };
+  } catch {
+    return blocked;
+  }
 }
 
 function readGeminiResponseText(response: { text: () => string }) {
