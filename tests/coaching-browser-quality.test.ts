@@ -93,6 +93,7 @@ describe('mobile move following a settled work order', () => {
     '明日は、仕事の優先順位をもう一度整理してください。',
     '明日、決まった作業の順番どおりに最初の作業だけを進めてください。',
     '明日、決まった最初の作業だけを行ってください。',
+    '明日、決まった作業の終了時刻をあらかじめ一つ決めてください。',
   ])('rejects actions for the previous goal after the user asks about fatigue: %s', (answer) => {
     expect(returnsToSettledWorkOrder(answer)).toBe(true);
   });
@@ -100,6 +101,7 @@ describe('mobile move following a settled work order', () => {
   it.each([
     '明日、仕事の合間に5分だけ休憩を取ってください。',
     '明日は、できる範囲で仕事を早めに切り上げてみてください。',
+    '明日、作業のあとに一息つく時間を取ってください。',
   ])('accepts an action that can relieve fatigue: %s', (answer) => {
     expect(returnsToSettledWorkOrder(answer)).toBe(false);
     expect(chainsActionAfterSelection(answer)).toBe(false);

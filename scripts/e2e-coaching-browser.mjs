@@ -128,6 +128,7 @@ try {
   await configureVercelProtectionBypass(mobile);
   const mobilePage = await mobile.newPage();
   collectBrowserErrors(mobilePage, 'mobile');
+  collectChatRequestPayloads(mobilePage);
   await loginToExistingChat(mobilePage, sessionId);
   await testMobileEnterAndButton(mobilePage);
   await testMobileMessageCopy(mobilePage);
@@ -1071,6 +1072,7 @@ async function testMobileEnterAndButton(page) {
   await page.locator('button', { hasText: /^送信$/ }).click();
   const result = await waitForCompletedTurn(userText, { timeoutMs: 70000, exactUserText: true });
   const answer = result.assistantContent;
+  const outgoingRequest = findChatRequestForUserText(userText);
   const earlierWorkOrderAnswer = generatedCoachingOutputs.find(
     (output) => output.label === 'repeated-4'
   )?.content;
@@ -1079,6 +1081,12 @@ async function testMobileEnterAndButton(page) {
     'スマホ: 送信ボタンで回答と履歴を保存',
     result.userRows === 1 && answer.length >= 8,
     JSON.stringify(result)
+  );
+  addCheck(
+    'スマホ: 保存した最新の発言を回答リクエストの末尾へ渡す',
+    outgoingRequest?.requestId === result.userMessageId &&
+      outgoingRequest?.assistantMessageId === result.assistantMessageId,
+    `latestUserTextMatched=${Boolean(outgoingRequest)}, savedUserIdMatched=${outgoingRequest?.requestId === result.userMessageId}, savedAssistantIdMatched=${outgoingRequest?.assistantMessageId === result.assistantMessageId}`
   );
   addCheck(
     'スマホ: 新しく相談した仕事の疲れに明日の一行動を返す',
@@ -1152,7 +1160,7 @@ async function waitForCompletedTurn(userText, { timeoutMs = 60000, exactUserText
     if (userRows?.length) {
       const { data: assistantRows, error: assistantError } = await admin
         .from('chat_messages')
-        .select('content, created_at')
+        .select('id, content, created_at')
         .eq('session_id', sessionId)
         .eq('role', 'assistant')
         .gt('created_at', userRows[0].created_at)
@@ -1162,6 +1170,8 @@ async function waitForCompletedTurn(userText, { timeoutMs = 60000, exactUserText
       if (assistantRows?.[0]?.content) {
         return {
           userRows: userRows.length,
+          userMessageId: userRows[0].id,
+          assistantMessageId: assistantRows[0].id,
           assistantContent: assistantRows[0].content,
         };
       }

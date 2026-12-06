@@ -54,5 +54,6 @@ export function addressesProspectivePerformanceCriterion(answer) {
 export function returnsToSettledWorkOrder(answer) {
   const revisitsSelection = /(?:一番)?最初(?:に|の)[^。！？\n]{0,32}(?:作業|仕事|タスク)[^。！？\n]{0,20}(?:選(?:ぶ|んで)|決め|決定)|(?:作業|仕事|タスク|やること)[^。！？\n]{0,25}(?:順番|優先順位)[^。！？\n]{0,20}(?:決め|整理し|見直し|つけ)/u;
   const prescribesSettledWork = /(?:順番(?:どおり|通り|に沿って)[^。！？\n]{0,25}|決まった最初の)(?:作業|仕事|タスク)(?:だけ)?を(?:行って|進めて|始めて)(?:みて)?ください/u;
-  return revisitsSelection.test(answer) || prescribesSettledWork.test(answer);
+  const advancesDeferredDecision = /(?:作業|仕事|タスク)[^。！？\n]{0,28}(?:終了時刻|終える時間|終わる時刻)[^。！？\n]{0,24}(?:あらかじめ|先に)[^。！？\n]{0,16}(?:決め|設定)/u;
+  return revisitsSelection.test(answer) || prescribesSettledWork.test(answer) || advancesDeferredDecision.test(answer);
 }
