@@ -91,7 +91,7 @@ const EXTERNAL_FALLBACK_TIMEOUT_MS = 10000;
 const EXTERNAL_IMAGE_FALLBACK_TIMEOUT_MS = 15000;
 const LONG_HISTORY_FALLBACK_HEDGE_DELAY_MS = 250;
 const LONG_COACHING_HISTORY_MESSAGES = 18;
-const COACHING_CONTEXT_REASONING_MESSAGES = 4;
+const COACHING_CONTEXT_REASONING_MESSAGES = 2;
 const COACHING_CONTEXT_MAX_TEMPERATURE = 0.5;
 const GEMINI_RETRY_DELAYS_MS = [300];
 const ALERT_SLOW_RESPONSE_MS = 10000;
@@ -370,7 +370,7 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
       '長さだけ指定された事実や気持ちの報告には、その内容を受け取った一文を返します。短い相談の整理には、二択や進行の宣言を添えず、具体的な一点を一問で尋ねます。',
       '行動を一つ求められた時は、指定された時間帯に利用者が実行する動詞を一つにします。選ぶことと記録することを同じ文に書いても二動作です。記録する対象が未選択なら選ぶ動作だけを返します。実行できる一動作を一文で書き、すでに済んだ準備、依頼を言い直す前置き、追加の質問は添えません。',
       '見積書や資料が手元にあるとだけ確認できている場合は、まだ作成・記入する書類か、届いて確認する書類かは不明です。金額や編集箇所を補わず、まず文書の内容を変えない一動作を選びます。',
-      '話す直前の行動を求められ、本人が文案を使えそうだと答えていたら、言う内容を決め直したり書き直したりせず、今の目的に沿う準備を一つ選びます。後で決めたいという判断は先回りしません。',
+      '話す直前の行動を求められ、本人が文案を使えそうだと答えていたら、すでに了承された言葉をそのまま尊重します。読み返す道具を必須にせず、そのタイミングでできる一動作だけ返します。後で決めたいという判断は先回りしません。',
       '疲れを和らげる方法を一つ求められたら、指定の日に勤務の有無、場所、設備、持ち物を問わず実行できる、小さな体の動きか短い休息を一つ提案します。以前の仕事を終えることを条件にしません。',
     ].join('\n');
   }
@@ -480,7 +480,7 @@ function buildConversationContinuityHint(
   if (asksCoachToAnswer) {
     instructions.push(
       '- 今回は追加質問を返さず、確認済みの事実に直接つながる具体的な答えを一つだけ示す。',
-      '- 支払いの相談で条件や合意が不明なら、本人の手元で確認できる事実か、中立な専門窓口で尋ねることの中から、まだ提案していない一手を選ぶ。その行動だけを一文で答え、利用できる権利や手続きの説明を加えない。',
+      '- 支払いの相談で条件や合意が不明なら、本人が確認できると明言した事実か、中立な専門窓口で尋ねることから、まだ提案していない一手を選ぶ。作ったと分かっていない文書を渡す提案や相手の動機の説明は書かない。行動だけを一文で答える。',
       coachingSingleActionInstruction
     );
   }

@@ -344,28 +344,29 @@ export function mergeRecentCoachingMessages(
   requestMessages: CoachingChatMessage[],
   storedOrderIsAmbiguous = false
 ) {
+  const key = (message: CoachingChatMessage) =>
+    `${message.role}\u0000${message.content.trim()}`;
+  const sameSequence = (left: string[], right: string[]) =>
+    left.length === right.length &&
+    left.every((value, index) => value === right[index]);
+
+  // Compare before positional truncation or duplicate suppression. Equal
+  // timestamps cannot establish the order, but the same full transcript can.
+  if (
+    storedOrderIsAmbiguous &&
+    storedMessages.length === requestMessages.length &&
+    sameSequence(storedMessages.map(key).sort(), requestMessages.map(key).sort())
+  ) {
+    return compactCoachingMessages(requestMessages);
+  }
+
   const stored = compactCoachingMessages(storedMessages);
   const request = compactCoachingMessages(requestMessages);
   if (stored.length === 0) return request;
   if (request.length === 0) return stored;
 
-  const key = (message: CoachingChatMessage) =>
-    `${message.role}\u0000${message.content.trim()}`;
   const storedKeys = stored.map(key);
   const requestKeys = request.map(key);
-  const sameSequence = (left: string[], right: string[]) =>
-    left.length === right.length &&
-    left.every((value, index) => value === right[index]);
-
-  // Equal timestamps cannot establish the DB row order. Use the submitted order
-  // only when it contains exactly the same messages, including repeated turns.
-  if (
-    storedOrderIsAmbiguous &&
-    storedKeys.length === requestKeys.length &&
-    sameSequence([...storedKeys].sort(), [...requestKeys].sort())
-  ) {
-    return request;
-  }
 
   if (
     requestKeys.length <= storedKeys.length &&

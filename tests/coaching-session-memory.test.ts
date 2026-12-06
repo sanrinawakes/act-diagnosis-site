@@ -68,6 +68,7 @@ describe('mergeRecentCoachingMessages', () => {
     ];
 
     expect(mergeRecentCoachingMessages([...request].reverse(), request, true)).toEqual(request);
+    expect(mergeRecentCoachingMessages([request[0], repeated, repeated, request[2], request[4]], request, true)).toEqual(request);
   });
 });
 
