@@ -90,6 +90,7 @@ const GEMINI_FINALIZE_TIMEOUT_MS = 4000;
 const EXTERNAL_FALLBACK_TIMEOUT_MS = 10000;
 const EXTERNAL_IMAGE_FALLBACK_TIMEOUT_MS = 15000;
 const LONG_HISTORY_FALLBACK_HEDGE_DELAY_MS = 250;
+const LONG_COACHING_HISTORY_MESSAGES = 18;
 const GEMINI_RETRY_DELAYS_MS = [300];
 const ALERT_SLOW_RESPONSE_MS = 10000;
 const ALERT_THROTTLE_MS = 5 * 60 * 1000;
@@ -122,7 +123,7 @@ export const COACHING_RESPONSE_SPEED_INSTRUCTION = [
   '- 本人の発言を受け止める文では、「作成されている」「迷われている」のような接客敬語へ変えず、本人が使った「作っている」「迷っている」を自然な常体のまま使う。',
   '- 「短く答えて」など形式だけの変更では、現在の話題で本人が指定した行動と実行日を保持する。「明日」を「今」へ変えない。本人が日付を訂正・撤回した場合や話題を変えた場合は最新の指定を優先する。',
   '- 本人が「行動を一つ提案し、最後に質問を一つ」と両方を明示した場合は、提案一つの後に質問一つを必ず置く。どちらかを省略しない。',
-  '- 一つの質問へ二択を入れず、「AとBのどちらですか」「言葉や内容」「作業や関係性」と聞かない。答えてほしい対象を一つにする。',
+  '- 質問は、相談に結びつく具体的な対象一つを直接尋ねる。「出来事と希望のどちらから整理しますか」のように、二つの対象から選ばせない。',
   '- 同じ名詞や優先順位の語を一文の中で必要なく重ねない。',
   '- 本人が書いていない感情や因果を共感として補わない。',
   '- 本人が明言した感情を、近い別の感情へ言い換えたり追加したりしない。本人の感情を評価する表現も足さない。',
@@ -136,6 +137,7 @@ export const COACHING_RESPONSE_SPEED_INSTRUCTION = [
   '- 支払い、契約、法的手続きなど生活への影響が大きい相談では、条件や合意を確認せず、支払い停止、契約変更、名義変更などの高影響の手続きを提案しない。確認できる事実と合意を整理し、必要なら公的・専門窓口への相談を案内する。',
   '- 質問や行動提案が会話を前へ進めない時は、無理に付け足さず、具体的な理解と役に立つ整理で自然に閉じる。',
   '- 話題を取り違えた後に内容を確認されたら、本人が最後に絞り直した論点だけを一文で答える。以前の話題やAIが持ち出した別件を列挙しない。',
+  `- ${coachingSingleActionInstruction}`,
 ].join('\n');
 
 const COACHING_FACT_AND_LANGUAGE_INSTRUCTION = [
@@ -164,9 +166,15 @@ export function getCoachingGeminiModelName(parts: GeminiPart[]) {
 export function getCoachingGeminiModel(
   systemPrompt: string,
   modelName = getCoachingTextModelConfig().model,
-  isImageRequest = false
+  isImageRequest = false,
+  historyMessageCount = 0
 ) {
   const textConfig = getCoachingTextModelConfig();
+  const needsLongHistoryReasoning =
+    historyMessageCount >= LONG_COACHING_HISTORY_MESSAGES &&
+    modelName === DEFAULT_COACHING_TEXT_MODEL &&
+    textConfig.thinkingLevel === 'low';
+  const textThinkingLevel = needsLongHistoryReasoning ? 'medium' : textConfig.thinkingLevel;
   const generationConfig = {
     temperature: isImageRequest
       ? COACHING_IMAGE_TEMPERATURE
@@ -176,7 +184,7 @@ export function getCoachingGeminiModel(
     thinkingConfig: {
       thinkingLevel: isImageRequest
         ? COACHING_IMAGE_THINKING_LEVEL
-        : textConfig.thinkingLevel,
+        : textThinkingLevel,
     },
   };
 
@@ -514,7 +522,8 @@ export async function generateCoachingText(params: {
       const model = getCoachingGeminiModel(
         params.systemPrompt,
         modelName,
-        isImageRequest
+        isImageRequest,
+        params.historyMessages.length
       );
       const chat = model.startChat({
         history: prepareGeminiRequestHistory(
@@ -755,7 +764,7 @@ export function createJsonLineStream(params: {
         );
         if (
           !isImageRequest &&
-          params.historyMessages.length >= 18 &&
+          params.historyMessages.length >= LONG_COACHING_HISTORY_MESSAGES &&
           (process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY)
         ) {
           fallbackHedgeTimer = setTimeout(() => {
@@ -768,7 +777,8 @@ export function createJsonLineStream(params: {
           const model = getCoachingGeminiModel(
             params.systemPrompt,
             modelName,
-            isImageRequest
+            isImageRequest,
+            params.historyMessages.length
           );
           const chat = model.startChat({
             history: prepareGeminiRequestHistory(

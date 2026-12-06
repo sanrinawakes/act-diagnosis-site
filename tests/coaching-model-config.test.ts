@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   COACHING_IMAGE_TEMPERATURE,
   COACHING_IMAGE_THINKING_LEVEL,
@@ -8,10 +8,15 @@ import {
 } from '../src/lib/coaching-model-config';
 import {
   buildGeminiParts,
+  getCoachingGeminiModel,
   getCoachingGeminiModelName,
 } from '../src/lib/coaching-gemini';
 
+const { getGenerativeModel } = vi.hoisted(() => ({ getGenerativeModel: vi.fn() }));
+vi.mock('@/lib/openai', () => ({ getGenAI: () => ({ getGenerativeModel }) }));
+
 afterEach(() => {
+  getGenerativeModel.mockClear();
   delete process.env.COACHING_TEXT_MODEL;
   delete process.env.COACHING_TEXT_THINKING_LEVEL;
   delete process.env.COACHING_TEXT_TEMPERATURE;
@@ -70,6 +75,22 @@ describe('coaching model configuration', () => {
     expect(COACHING_IMAGE_TEMPERATURE).toBe(0.2);
     expect(COACHING_IMAGE_TOP_P).toBe(0.8);
     expect(GEMINI_IMAGE_TIMEOUT_MS).toBe(20000);
+  });
+
+  it.each([
+    ['gemini-3.5-flash', 'low', false, 17, 'low'],
+    ['gemini-3.5-flash', 'low', false, 18, 'medium'],
+    ['gemini-3.5-flash', 'low', true, 18, 'minimal'],
+    ['gemini-3.5-flash', 'minimal', false, 18, 'minimal'],
+    ['gemini-3.6-flash', 'low', false, 18, 'low'],
+  ] as const)('uses the right thinking level for %s / %s / image=%s / history=%d', (model, configured, image, historyCount, expected) => {
+    process.env.COACHING_TEXT_THINKING_LEVEL = configured;
+    getCoachingGeminiModel('Fixture prompt', model, image, historyCount);
+
+    expect(getGenerativeModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      model,
+      generationConfig: expect.objectContaining({ thinkingConfig: { thinkingLevel: expected } }),
+    }));
   });
 });
 

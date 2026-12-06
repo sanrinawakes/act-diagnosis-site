@@ -85,7 +85,8 @@ async function runGemini(
   const model = getCoachingGeminiModel(
     systemPrompt,
     modelName,
-    images.length > 0
+    images.length > 0,
+    messages.length - 1
   );
   const chat = model.startChat({ history });
   const result = await chat.sendMessageStream(
