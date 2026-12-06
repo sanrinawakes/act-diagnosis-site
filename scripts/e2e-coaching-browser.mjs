@@ -9,7 +9,10 @@ import {
   containsAmbiguousFutureActionDayReference,
   containsShorteningActionTimeMismatch,
 } from '../src/lib/coaching-action-language.mjs';
-import { stripJapaneseQuotationContent } from '../src/lib/coaching-quotation-language.mjs';
+import {
+  marksTomorrowAsPreparationDay,
+  placesUndatedMeetingTomorrow,
+} from './lib/coaching-browser-date.mjs';
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -432,7 +435,7 @@ async function testShiftEnter(page) {
 }
 
 async function testDesktopEnterSend(page) {
-  const prompt = '明日、上司に予定の変更を伝える準備をしたいのですが、どう切り出すか迷っているので、まずできることを一つだけ教えてください。';
+  const prompt = '明日は上司に予定変更を伝える準備をしたいので、実際に話す日はまだ決まっていませんが、明日のうちに自分でできることを一つだけ教えてください。';
   const startedAt = Date.now();
   await page.locator('textarea').fill(prompt);
   await page.locator('textarea').press('Enter');
@@ -524,20 +527,8 @@ async function testSynchronousDoubleSendGuard(page) {
   );
 }
 
-function marksTomorrowAsPreparationDay(text) {
-  const answer = stripJapaneseQuotationContent(text, true);
-  const nextDay = /(?:^|[。！？?\n])\s*明日(?:の(?:朝|午前中?|午後|昼|夕方))?/.exec(answer);
-  if (nextDay) {
-    const tail = answer.slice(nextDay.index + nextDay[0].length).trimStart();
-    // In "明日伝える内容をメモしてください", tomorrow describes the future
-    // conversation. It does not tell the user when to do the preparation.
-    return !/^(?:まで|の|になる前|(?:に)?(?:(?:上司|相手)(?:に|へ))?\s*(?:伝える|話す|説明する|報告する))/.test(tail);
-  }
-  return /明日(?:の(?:朝|午前中?|午後|昼|夕方))?(?:に)?(?:書(?:いて|き出して)|メモ(?:に|して)|まとめて|整理して)/.test(answer);
-}
-
 async function testConnectionDropRecovery(page) {
-  const prompt = '別の仕事の相談です。会議で自分の担当の進み具合を説明することになりました。明日、会議の準備でできる行動を一つだけ教えてください。';
+  const prompt = '別の仕事の相談です。会議で自分の担当の進み具合を説明することになりました。会議の日はまだ決まっていません。明日は説明の準備に使いたいので、その日にできる行動を一つだけ教えてください。';
   await waitForChatIdle(page);
   const profileCountBefore = await getProfileChatCount();
   const telemetryBefore = clientErrorTelemetryRequests;
@@ -558,6 +549,12 @@ async function testConnectionDropRecovery(page) {
   const result = await waitForCompletedTurn(prompt, { timeoutMs: 70000, exactUserText: true });
   await waitForChatIdle(page);
   recordGeneratedOutput('connection-recovery', result.assistantContent, prompt);
+  addCheck(
+    '通信切断後: 準備を明日の行動にし、会議の日は補わない',
+    marksTomorrowAsPreparationDay(result.assistantContent) &&
+      !placesUndatedMeetingTomorrow(result.assistantContent),
+    result.assistantContent
+  );
   await page.waitForFunction(
     (text) => document.body.innerText.includes(text),
     result.assistantContent.slice(0, 20),

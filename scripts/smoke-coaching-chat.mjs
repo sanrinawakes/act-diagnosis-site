@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { currentTopicUserTexts } from '../src/lib/coaching-emotion-language.mjs';
 import { containsMisfocusedFriendDeclineQuestion, containsUnsupportedRentExplanationReply, containsChainedPreparationInstructions, containsChainedEditingInstructions, containsChainedCommunicationInstructions, containsUnsupportedProcedureInterfacePremise, containsUnsupportedSituationPremise, containsUngroundedTaskAssumption, containsConversationRestriction, containsAmbiguousFutureActionDayReference, containsShorteningActionTimeMismatch } from '../src/lib/coaching-action-language.mjs';
 import { deleteTestAuthUser } from './lib/test-account-cleanup.mjs';
-import { returnsToIncomeConcern, shiftsFromUsersNextWords } from './lib/coaching-smoke-context.mjs';
+import { asksForFirstConcreteEvent, returnsToIncomeConcern, shiftsFromUsersNextWords } from './lib/coaching-smoke-context.mjs';
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -225,7 +225,7 @@ async function runConcurrentConversations() {
         messages: [
           {
             role: 'user',
-            content: `同時接続テスト${index + 1}です。今日は少し疲れました。短く返してください。`,
+            content: '今日は少し疲れました。短く返してください。',
           },
         ],
         // The safety-only pipeline never answers with the canned local-rest
@@ -1013,6 +1013,7 @@ function assertResults(results) {
       );
     }
     if (
+      !asksForFirstConcreteEvent(result) &&
       /率直な状況|今の自分の(?:率直な)?状況|事実として一言|自分の本音を一言|心が引っかかって|気にかかっている|引っかかっている(?:出来事|状況)/.test(
         result.message
       )

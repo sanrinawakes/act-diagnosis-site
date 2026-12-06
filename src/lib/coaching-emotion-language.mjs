@@ -43,7 +43,8 @@ function clauses(statement) {
     .split(/[、,]|(?<=ません|ます|ない|いる|た)が|しかし|ただし/u);
 }
 
-const isPast = statement => /以前|昔|当時|その時|昨日|先週|ていました|ていた/u.test(statement);
+// Polite requests ending in ていただく do not establish past tense.
+const isPast = statement => /以前|昔|当時|その時|昨日|先週|ていました|ていた(?!だ)/u.test(statement);
 
 function subjectIdentity(value, fromUser, insideQuote = false) {
   if (/^(?:私|私自身)$/u.test(value)) return fromUser || insideQuote ? 'user' : 'assistant';

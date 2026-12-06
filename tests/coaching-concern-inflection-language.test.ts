@@ -21,6 +21,12 @@ describe('ordinary polite concern inflections retain user-grounded ownership', (
   it('retracts an earlier own report after a direct negative', () => {
     expect(contains('文面に迷いますね。',['文面に迷います。','今は迷いません。','そうかも。'])).toBe(true);
   });
+  it('does not interpret a polite request for the reason as past tense', () => {
+    const user = ['新しい役割を引き受けるか迷っています。', '条件の一覧より、自分がなぜ迷うのかを話したいです。'];
+    expect(contains('あなたが今、その役割を引き受けることに迷いを感じている一番の理由を教えていただけますか？', user)).toBe(false);
+    expect(contains('その役割に迷いを感じていた理由を教えていただけますか？', user)).toBe(true);
+    expect(contains('同僚がその役割に迷いを感じている理由を教えていただけますか？', user)).toBe(true);
+  });
   it('does not carry an older topic into a new topic', () => {
     expect(contains('文面に迷いますね。',currentTopicUserTexts(['文面に迷います。','話題を変えて、別の友人に返事をします。','そうかも。']))).toBe(true);
   });

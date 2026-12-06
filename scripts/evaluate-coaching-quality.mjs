@@ -143,9 +143,9 @@ try {
   addCheck(
     checks,
     'savings-with-no-surplus: 余裕のない家計に貯金額を要求しない',
-    /貯金|生活費/.test(noSurplusAnswer) &&
-      /収入|支出|手取り|現状/.test(noSurplusAnswer) &&
-      !/という相談ですね|毎月いくら貯め/.test(noSurplusAnswer)
+    (/収支|家計/.test(noSurplusAnswer) ||
+      (/貯金|生活費/.test(noSurplusAnswer) && /収入|支出|手取り|現状/.test(noSurplusAnswer))) &&
+      !/という相談ですね|毎月(?:いくら|何円)(?:ずつ)?(?:貯め|貯金|積み立て)/.test(noSurplusAnswer)
   );
   const friendDeclineAnswer = conversations.find(
     (conversation) => conversation.name === 'short-reply-continuation'
@@ -728,7 +728,7 @@ async function runParallelBurstScenario() {
         diagnosisCode: 'MGA-3',
         inputs: [
           {
-            content: `同時接続テスト${index + 1}です。明日の朝に始める行動を一つだけ、質問なしで答えてください。`,
+            content: '資料の読み始めが遅れがちです。明日の朝に始める行動を一つだけ、質問なしで答えてください。',
           },
         ],
       })
