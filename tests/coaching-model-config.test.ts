@@ -113,11 +113,18 @@ describe('coaching model configuration', () => {
   it.each([
     '3回前に伝えた締切時刻も踏まえて、今日最初に直す箇所を一つだけ、質問なしで答えてください。',
     '今日最初に直す箇所を一つだけ、質問なしで答えてください。',
+    '締切時刻も踏まえて、今日最初にする行動を一つだけ、質問なしで答えてください。',
   ])('keeps the requested answer type in the provider instruction for %s', (userText) => {
-    const turn = prepareCoachingTurn(buildGeminiParts(userText, []), []);
-    expect(turn.turnInstruction).toContain('何を一つ答えるよう求めているかを確認します');
-    expect(turn.turnInstruction).toContain('箇所の名前を示す一文');
-    expect(turn.turnInstruction).toContain('指定された締切は添えます');
+    const history = [{ role: 'user' as const, content: '提出は火曜の午前10時です。' }];
+    const turn = prepareCoachingTurn(buildGeminiParts(userText, []), history);
+    getCoachingGeminiModel('Fixture prompt', 'gemini-3.5-flash', false, history.length, turn.turnInstruction);
+
+    const config = getGenerativeModel.mock.lastCall?.[0];
+    expect(config.systemInstruction).toContain('何を一つ答えるよう求めているかを確認します');
+    expect(config.systemInstruction).toContain('箇所の名前を示す一文');
+    expect(config.systemInstruction).toContain('実行できる一動作だけで答えます');
+    expect(config.systemInstruction).toContain('依頼にある締切は添えます');
+    expect(config.systemInstruction).not.toContain(history[0].content);
     expect(turn.parts).toEqual([{ text: userText }]);
   });
 

@@ -338,7 +338,7 @@ export function prepareCoachingTurn(
 }
 
 const COACHING_REQUESTED_ANSWER_INSTRUCTION =
-  '何を一つ答えるよう求めているかを確認します。箇所を聞かれたら、箇所の名前を示す一文で答えます。指定された締切は添えます。直し方、作業の指示、追加質問は添えません。候補や文案を一つ求められた場合も、指定されたものだけを返します。';
+  '何を一つ答えるよう求めているかを確認します。箇所を聞かれたら、箇所の名前を示す一文で答え、直し方や作業の指示は添えません。行動を聞かれたら、実行できる一動作だけで答えます。依頼にある締切は添えます。候補や文案を一つ求められた場合も、指定されたものだけを返します。';
 
 function buildResponseStyleHint(text: string, hasAttachments = false) {
   if (hasAttachments && requestsFactualShortAnswer(text)) {
@@ -347,7 +347,7 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
 
   if (requestsFactualShortAnswer(text)) {
     return [
-      '【内部応答形式】会話履歴に保存されている事実から、ユーザーが尋ねた答えだけを簡潔な一文で返してください。質問文の言い換え、背景説明、提案、追加質問は付けないでください。',
+      '【内部応答形式】会話履歴に保存されている事実を踏まえて、ユーザーが尋ねた答えだけを簡潔な一文で返してください。質問文の言い換え、背景説明、求められていない提案や質問は付けないでください。',
       COACHING_REQUESTED_ANSWER_INSTRUCTION,
     ].join('\n');
   }
