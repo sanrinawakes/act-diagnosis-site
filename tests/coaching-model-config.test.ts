@@ -110,6 +110,17 @@ describe('coaching model configuration', () => {
     }));
   });
 
+  it.each([
+    '3回前に伝えた締切時刻も踏まえて、今日最初に直す箇所を一つだけ、質問なしで答えてください。',
+    '今日最初に直す箇所を一つだけ、質問なしで答えてください。',
+  ])('keeps the requested answer type in the provider instruction for %s', (userText) => {
+    const turn = prepareCoachingTurn(buildGeminiParts(userText, []), []);
+    expect(turn.turnInstruction).toContain('何を一つ答えるよう求めているかを確認します');
+    expect(turn.turnInstruction).toContain('箇所の名前を示す一文');
+    expect(turn.turnInstruction).toContain('指定された締切は添えます');
+    expect(turn.parts).toEqual([{ text: userText }]);
+  });
+
 });
 
 
