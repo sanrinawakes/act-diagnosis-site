@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
     history: unknown;
     parts: unknown;
   }>,
+  nativeResponseDelayMs: 0,
+  delayedNativeResponseCompleted: false,
   externalCalls: 0,
   externalMode: 'success' as
     | 'success'
@@ -82,6 +84,10 @@ vi.mock('@/lib/openai', () => ({
           state.modelCalls += 1;
           state.nativeRequests.push({ method: 'sendMessage', history, parts });
           if (state.mode === 'error') throw new Error('fetch failed');
+          if (state.nativeResponseDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, state.nativeResponseDelayMs));
+            state.delayedNativeResponseCompleted = true;
+          }
           return {
             response: {
               text: () => nonStreamText(),
@@ -208,6 +214,8 @@ beforeEach(() => {
   state.mode = 'success';
   state.modelCalls = 0;
   state.nativeRequests = [];
+  state.nativeResponseDelayMs = 0;
+  state.delayedNativeResponseCompleted = false;
   state.externalCalls = 0;
   state.externalMode = 'success';
   state.externalProviders = [];
@@ -429,6 +437,54 @@ describe('createJsonLineStream', () => {
     expect(state.nativeRequests.map((request) => request.method)).toEqual([
       'sendMessageStream', 'sendMessage',
     ]);
+  });
+
+  it('再生成が4秒を超えた時は案内だけを確定し、安全な応答が遅れても追加で届けたり課金したりしない', async () => {
+    vi.useFakeTimers();
+    state.mode = 'unsafe-then-safe';
+    state.nativeResponseDelayMs = 5000;
+
+    try {
+      let streamFinished = false;
+      const delivery = streamOnce({
+        lastUserText: '今までと違う対応を具体的に答えてください。',
+      }).then((result) => {
+        streamFinished = true;
+        return result;
+      });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.nativeRequests.map((request) => request.method)).toEqual([
+        'sendMessageStream', 'sendMessage',
+      ]);
+      await vi.advanceTimersByTimeAsync(3999);
+      expect(streamFinished).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(streamFinished).toBe(true);
+
+      const { events, done, chunks, finalizations } = await delivery;
+      expect(done).toMatchObject({
+        modelName: 'local-output-safety-fallback',
+        qualityInitialIssues: ['unsafe_high_impact_advice'],
+        finalizationStatus: 'complete',
+      });
+      expect(done.message).toMatch(/お伝えするのを控えました/);
+      expect(state.delayedNativeResponseCompleted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(state.delayedNativeResponseCompleted).toBe(true);
+      expect(events.filter((event) => event.type === 'done')).toHaveLength(1);
+      expect(chunks).toEqual([done.message]);
+      expect(chunks).not.toContain(SAFE_REPLACEMENT);
+      expect(finalizations).toEqual([
+        expect.objectContaining({
+          usage: expect.objectContaining({ total_tokens: 18 }),
+          completion: expect.objectContaining({ message: done.message, chargeable: false }),
+        }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ブラウザ側の接続が切れても回答生成と会話後処理を最後まで続ける', async () => {
