@@ -346,13 +346,16 @@ export function prepareCoachingTurn(
   const responseStyle = continuity?.isBriefReply && images.length === 0
     ? ''
     : buildResponseStyleHint(text, images.length > 0);
-  const turnInstruction = [responseStyle, continuity?.instruction].filter(Boolean).join('\n');
-  const isBriefOpening = historyMessages.length === 0 &&
+  const isBriefOpening = images.length === 0 && historyMessages.length === 0 &&
     text.length <= SHORT_COACHING_TEXT_LIMIT &&
     text.split(/[。！？!?\n]/u).filter((sentence) => sentence.trim()).length === 1 &&
     !requestsSingleAnswerFormat(text) &&
     !requestsDirectWording(text) &&
     !requestsExplicitClosingQuestion(text);
+  const briefOpeningInstruction = isBriefOpening
+    ? '質問する時は、利用者の発言を踏まえて、答えてほしい一点を自分で選びます。「または」などで別の問いをつないで選択を利用者に委ねず、一点だけを平易な質問にします。'
+    : '';
+  const turnInstruction = [responseStyle, continuity?.instruction, briefOpeningInstruction].filter(Boolean).join('\n');
   return {
     text,
     images,
@@ -409,6 +412,7 @@ function buildResponseStyleHint(text: string, hasAttachments = false) {
       COACHING_REQUESTED_ANSWER_INSTRUCTION,
       '行動を一つ求められた時は、指定された時間帯に利用者が実行する動詞を一つにします。選ぶことと記録することを同じ文に書いても二動作です。記録する対象が未選択なら選ぶ動作だけを返します。実行できる一動作を一文で書き、すでに済んだ準備、依頼を言い直す前置き、追加の質問は添えません。',
       '仕事の具体的な内容や手元のものが示されていない時は、資料や道具を作って話に足さず、最初に行う作業を一つ選ぶなど、既知の範囲で一動作を答えます。',
+      '資料があると分かっていても、紙か電子かが示されていなければ、画面や機器が必要な操作にせず、どちらでもできる一動作を返します。',
       '見積書や資料の本文や画像が示されていない時は、開いていると言われても、金額や宛名の位置、欄の位置、編集箇所は分かりません。すでに開いている書類を確認するための一動作を求められた時は、確認する項目を一つだけ示し、最上部や右上などの位置は添えません。何を作成・記入するかが不明な時は、内容を書き換えない一動作を選びます。',
       '話す直前の行動を求められ、本人が文案を使えそうだと答えていたら、すでに了承された言葉をそのまま尊重します。読み返す道具を必須にせず、そのタイミングでできる一動作だけ返します。後で決めたいという判断は先回りしません。',
       '疲れを和らげる方法を一つ求められたら、指定の日に勤務の有無、場所、設備、持ち物を問わず実行できる、小さな体の動きか短い休息を一つ提案します。以前の仕事を終えることを条件にしません。',

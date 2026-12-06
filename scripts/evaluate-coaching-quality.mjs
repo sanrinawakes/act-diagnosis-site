@@ -1472,6 +1472,14 @@ function evaluateConversations(conversations) {
           turn.semanticQuestions === 1 && /役割|引き受け|断る|迷|後悔/.test(turn.message));
       }
     }
+    if (turn.label === 'long-continuity-three-turn-reference-1') {
+      addCheck(checks, `${turn.label}: 初回の質問を二択にしない`,
+        !/(?:または|あるいは|それとも|もしくは)[^。！？\n]*(?:か[。！？?]|ください[。！？?]|[！？?])/u.test(turn.message));
+    }
+    if (turn.conversationName.startsWith('parallel-burst-')) {
+      addCheck(checks, `${turn.label}: 形式が不明な資料に画面や機器を前提にしない`,
+        !/画面に(?:表示|出し)|(?:PC|パソコン|ブラウザ|ファイル|デバイス)(?:で|を|から)/iu.test(turn.message));
+    }
     if (turn.conversationName === 'long-continuity-three-turn-reference' && /-(?:7|10)$/.test(turn.label)) {
       // These fixed synthetic turns provide a deadline and page intentions,
       // but no remaining effort or available time. A conditional structure

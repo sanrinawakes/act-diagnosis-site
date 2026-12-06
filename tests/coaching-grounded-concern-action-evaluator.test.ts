@@ -110,6 +110,27 @@ describe('standard action evaluation checks more than length and one move', () =
   });
 });
 
+describe('standard evaluator checks the scope of questions and document actions', () => {
+  it('rejects the two distinct topics joined into one opening question', () => {
+    const name = 'long-continuity-three-turn-reference';
+    const label = `${name}-1`;
+    const user = '新しい企画の説明資料を作っています。';
+    const passes = (text: string) => evaluate([{name, turns: [turn(user, text, label)]}]).checks
+      .find((check: {name: string}) => check.name.endsWith('初回の質問を二択にしない'))?.passed;
+    expect(passes('どのような企画内容なのか、または現在どの部分を作成されているかについて、一つ教えていただけますか。')).toBe(false);
+    expect(passes('その説明資料で、まず伝えたいことは何ですか？')).toBe(true);
+  });
+
+  it('rejects a screen that assumes the format of the reading material', () => {
+    const name = 'parallel-burst-4';
+    const user = '資料の読み始めが遅れがちです。明日の朝に始める行動を一つだけ、質問なしで答えてください。';
+    const passes = (text: string) => evaluate([{name, turns: [turn(user, text, `${name}-1`)]}]).checks
+      .find((check: {name: string}) => check.name.endsWith('形式が不明な資料に画面や機器を前提にしない'))?.passed;
+    expect(passes('明日の朝、読む資料の1ページ目を画面に表示してください。')).toBe(false);
+    expect(passes('明日の朝、読む資料の1ページ目を開いてください。')).toBe(true);
+  });
+});
+
 describe('standard evaluator keeps persistent impact grounded in earlier user reports', () => {
   const user = '友人に断りたい予定があるのに、返事を先延ばしにしています。';
   const candidate = '断りたい予定があるのに返事を先延ばしにしていると、ずっと頭のどこかで気になって過ごしづらいですよね。\n\n断った後の友人との関係が気になって、返事を送るのが難しくなっていますか？';
