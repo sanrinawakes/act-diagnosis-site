@@ -133,6 +133,12 @@ try {
       });
 
       await options.first().check();
+      if (mobile) {
+        const button = await find.boundingBox();
+        const screenHeight = await page.evaluate(() => window.innerHeight);
+        assert(button && button.y >= 0 && button.y + button.height <= screenHeight + 1, 'Mobile submit is below the visible area after selecting the first theme');
+        report.checks.push('mobile: first selection can be submitted without scrolling to the end of the list');
+      }
       await find.click();
       const firstLinks = await checkResults(results);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Page overflowed the viewport');

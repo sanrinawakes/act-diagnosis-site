@@ -72,9 +72,11 @@ export default function Navigator({ interests }: NavigatorProps) {
           </div>
         </fieldset>
 
-        <button type="submit" disabled={!interestId} className="mt-5 min-h-12 w-full rounded-lg bg-[#7b3b22] px-5 text-base font-semibold text-white hover:bg-[#66301b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#7b3b22] disabled:cursor-not-allowed disabled:bg-[#dccfc1] disabled:text-[#564633] sm:w-auto">
-          講座を探す
-        </button>
+        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 mt-5 rounded-b-2xl border-t border-[#e7d8c6] bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:static sm:mx-0 sm:mb-0 sm:border-0 sm:bg-transparent sm:p-0">
+          <button type="submit" disabled={!interestId} className="min-h-12 w-full rounded-lg bg-[#7b3b22] px-5 text-base font-semibold text-white hover:bg-[#66301b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#7b3b22] disabled:cursor-not-allowed disabled:bg-[#dccfc1] disabled:text-[#564633] sm:w-auto">
+            講座を探す
+          </button>
+        </div>
       </form>
 
       {hasResults && (
