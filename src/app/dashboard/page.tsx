@@ -14,7 +14,7 @@ import {
   type CoachingNotice,
 } from '@/lib/site-settings';
 import { typeNames, levelNames } from '@/data/type-names';
-import { hasCoachingAccess, hasPaidDiagnosisAccess } from '@/lib/coaching-access';
+import { hasActiveAwakesAccess, hasCoachingAccess, hasPaidDiagnosisAccess } from '@/lib/coaching-access';
 
 export default function DashboardPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -208,6 +208,16 @@ export default function DashboardPage() {
               body={coachingNotice.body}
               className="mb-8"
             />
+          )}
+
+          {hasActiveAwakesAccess(profile) && (
+            <Link
+              href="/awakes-navigator"
+              className="mb-8 flex min-h-14 flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-200 bg-orange-50 px-5 py-3 text-orange-950 transition-colors hover:bg-orange-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-800"
+            >
+              <span className="font-semibold">AWAKESナビBot</span>
+              <span className="text-sm font-medium">自分に合う講座を探す <span aria-hidden="true">→</span></span>
+            </Link>
           )}
 
           {/* 統計カード */}
